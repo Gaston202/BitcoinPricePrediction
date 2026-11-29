@@ -71,7 +71,7 @@ Test window (2025-07-09 → 2026-09-30; BTC −23 to −25%):
 | Agent 1h | −21.4% | −1.17 | −31.8% | 262 |
 | Agent 4h | −1.9% | −0.05 | −19.8% | 60 |
 | Agent 1D | +1.9% | +0.18 | −16.0% | 17 |
-| Buy-and-hold | −23 to −25% | −0.31 to −0.34 | −53% | 1 |
+| Buy-and-hold | −23 to −25% | −0.31 to −0.34 | −53 to −54% | 1 |
 | SMA200 filter 4h / 1D | +3.1% / +8.4% | +0.22 / +0.41 | −30.0% / −19.8% | |
 
 **Significance** (paired circular block bootstrap of the Sharpe difference, one-week blocks, 2,000 resamples): no

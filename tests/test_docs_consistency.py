@@ -15,9 +15,16 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "reports" / "results" / "agent"
-DOC13 = (ROOT / "docs" / "13_agent_evaluation.md").read_text()
-DOC08 = (ROOT / "docs" / "08_conclusions.md").read_text()
-README = (ROOT / "README.md").read_text()
+
+
+def read_doc(*parts: str) -> str:
+    # Explicit UTF-8: the docs use "−" and "★", which Windows' default codec (cp1252) would garble.
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+DOC13 = read_doc("docs", "13_agent_evaluation.md")
+DOC08 = read_doc("docs", "08_conclusions.md")
+README = read_doc("README.md")
 
 INTERVALS = ("1h", "4h", "1D")
 # docs/13 table rows -> strategy names in metrics.csv ("agent" = the selected team of that interval).
@@ -31,11 +38,23 @@ STRATEGY_ROWS = {
 }
 WINDOW_COLUMNS = {"2022": "2022_bear", "test": "test"}
 NUMBER = r"[−+-]?\d+(?:\.\d+)?"
+# A value quoted with d decimals is correct when it is the rounded result: |quoted - actual| <= half a unit.
+TWO_DECIMALS = 0.005 + 1e-9
+ONE_DECIMAL = 0.05 + 1e-9
 
 
 def parse_number(text: str) -> float:
     """Docs use the typographic minus (U+2212) and bold markers; floats need neither."""
     return float(text.replace("*", "").replace("−", "-").replace("%", "").strip())
+
+
+def numbers(text: str) -> list[float]:
+    return [parse_number(x) for x in re.findall(NUMBER, text)]
+
+
+def signed(value: float) -> str:
+    """How the docs print a Sharpe ratio: explicit sign, typographic minus, two decimals."""
+    return f"{value:+.2f}".replace("-", "−")
 
 
 def markdown_table(doc: str, header_start: str) -> list[list[str]]:
@@ -56,10 +75,16 @@ def metrics() -> pd.DataFrame:
 
 
 @pytest.fixture(scope="module")
+def sharpe_tests() -> pd.DataFrame:
+    return pd.read_csv(RESULTS / "sharpe_tests.csv")
+
+
+@pytest.fixture(scope="module")
 def selected(metrics: pd.DataFrame) -> dict[str, str]:
     """interval -> strategy name of the team chosen on the development period."""
-    chosen = metrics[metrics["selected"]].drop_duplicates("interval")
-    return dict(zip(chosen["interval"], chosen["strategy"], strict=True))
+    teams = metrics.loc[metrics["selected"], ["interval", "strategy"]].drop_duplicates()
+    assert teams["interval"].is_unique, f"more than one selected team per interval:\n{teams}"
+    return dict(zip(teams["interval"], teams["strategy"], strict=True))
 
 
 def result(metrics: pd.DataFrame, interval: str, window: str, strategy: str) -> pd.Series:
@@ -68,8 +93,7 @@ def result(metrics: pd.DataFrame, interval: str, window: str, strategy: str) -> 
     return row.iloc[0]
 
 
-def sharpe_test(interval: str, versus: str = "buy_and_hold", window: str = "test") -> pd.Series:
-    tests = pd.read_csv(RESULTS / "sharpe_tests.csv")
+def bootstrap(tests: pd.DataFrame, interval: str, versus: str = "buy_and_hold", window: str = "test") -> pd.Series:
     row = tests[(tests["interval"] == interval) & (tests["window"] == window) & (tests["versus"] == versus)]
     assert len(row) == 1, (interval, window, versus)
     return row.iloc[0]
@@ -80,15 +104,14 @@ def test_every_interval_has_exactly_one_selected_team(selected: dict[str, str]) 
 
 
 def test_sharpe_table_matches_metrics(metrics: pd.DataFrame, selected: dict[str, str]) -> None:
-    header = markdown_table(DOC13, "| Strategy | 1h 2022")
     columns = [(iv, WINDOW_COLUMNS[w]) for iv in INTERVALS for w in WINDOW_COLUMNS]
-    rows = {row[0].strip("*"): row[1:] for row in header}
+    rows = {row[0].strip("*"): row[1:] for row in markdown_table(DOC13, "| Strategy | 1h 2022")}
     assert set(rows) == set(STRATEGY_ROWS)
     for label, strategy in STRATEGY_ROWS.items():
         for (interval, window), cell in zip(columns, rows[label], strict=True):
             name = selected[interval] if strategy == "agent" else strategy
             expected = result(metrics, interval, window, name)["sharpe"]
-            assert parse_number(cell) == pytest.approx(expected, abs=0.006), (label, interval, window)
+            assert parse_number(cell) == pytest.approx(expected, abs=TWO_DECIMALS), (label, interval, window)
 
 
 def test_test_window_table_matches_the_selected_agents(metrics: pd.DataFrame, selected: dict[str, str]) -> None:
@@ -96,42 +119,76 @@ def test_test_window_table_matches_the_selected_agents(metrics: pd.DataFrame, se
     for interval in INTERVALS:
         ret, sharpe, drawdown, trades = rows[f"Agent {interval}"]
         r = result(metrics, interval, "test", selected[interval])
-        assert parse_number(ret) == pytest.approx(100 * r["total_return"], abs=0.06), interval
-        assert parse_number(sharpe) == pytest.approx(r["sharpe"], abs=0.006), interval
-        assert parse_number(drawdown) == pytest.approx(100 * r["max_drawdown"], abs=0.06), interval
+        assert parse_number(ret) == pytest.approx(100 * r["total_return"], abs=ONE_DECIMAL), interval
+        assert parse_number(sharpe) == pytest.approx(r["sharpe"], abs=TWO_DECIMALS), interval
+        assert parse_number(drawdown) == pytest.approx(100 * r["max_drawdown"], abs=ONE_DECIMAL), interval
         assert int(trades) == r["trades"], interval
 
 
-def test_significance_sentence_matches_the_bootstrap() -> None:
+def test_test_window_table_matches_buy_and_hold_and_sma200(metrics: pd.DataFrame) -> None:
+    """Buy-and-hold is quoted as a range over the three candle sizes; SMA200 as '4h / 1D' pairs."""
+    rows = {row[0]: row[1:] for row in markdown_table(DOC13, "| | Return | Sharpe")}
+    hold = pd.DataFrame([result(metrics, iv, "test", "buy_and_hold") for iv in INTERVALS])
+    ret, sharpe, drawdown, _trades = rows["Buy-and-hold"]
+    for cell, values, digits in (
+        (ret, 100 * hold["total_return"], 0),
+        (sharpe, hold["sharpe"], 2),
+        (drawdown, 100 * hold["max_drawdown"], 0),
+    ):
+        rounded = sorted({round(v, digits) for v in values})
+        expected = [rounded[-1], rounded[0]] if len(rounded) > 1 else rounded  # docs write the range high to low
+        assert numbers(cell) == pytest.approx(expected), (cell, values.tolist())
+
+    ret, sharpe, drawdown, _trades = rows["SMA200 filter 4h / 1D"]
+    sma = [result(metrics, iv, "test", "sma200_filter") for iv in ("4h", "1D")]
+    assert numbers(ret) == pytest.approx([100 * s["total_return"] for s in sma], abs=ONE_DECIMAL)
+    assert numbers(sharpe) == pytest.approx([s["sharpe"] for s in sma], abs=TWO_DECIMALS)
+    assert numbers(drawdown) == pytest.approx([100 * s["max_drawdown"] for s in sma], abs=ONE_DECIMAL)
+
+
+def test_significance_sentence_matches_the_bootstrap(sharpe_tests: pd.DataFrame) -> None:
     for interval in ("4h", "1D"):
         match = re.search(rf"{interval} ({NUMBER}) \[({NUMBER}), ({NUMBER})\],\s+p = ({NUMBER})", DOC13)
         assert match, f"no significance numbers for {interval} in docs/13"
         diff, low, high, p = (parse_number(g) for g in match.groups())
-        row = sharpe_test(interval)
-        assert (diff, low, high) == pytest.approx((row["sharpe_diff"], row["ci_low"], row["ci_high"]), abs=0.006)
-        assert p == pytest.approx(row["p_value"], abs=0.006)
+        row = bootstrap(sharpe_tests, interval)
+        assert (diff, low, high, p) == pytest.approx(
+            (row["sharpe_diff"], row["ci_low"], row["ci_high"], row["p_value"]), abs=TWO_DECIMALS
+        )
 
 
-def test_verdict_table_matches_metrics(metrics: pd.DataFrame, selected: dict[str, str]) -> None:
-    for candles, verdict, significant, beats_sma in markdown_table(DOC13, "| Candles | Test window"):
+def test_verdict_table_matches_metrics(
+    metrics: pd.DataFrame, selected: dict[str, str], sharpe_tests: pd.DataFrame
+) -> None:
+    rows = markdown_table(DOC13, "| Candles | Test window")
+    assert [row[0] for row in rows] == list(INTERVALS)
+    for candles, verdict, significant, beats_sma in rows:
         agent = result(metrics, candles, "test", selected[candles])["sharpe"]
         hold = result(metrics, candles, "test", "buy_and_hold")["sharpe"]
         sma = result(metrics, candles, "test", "sma200_filter")["sharpe"]
-        quoted = [parse_number(x) for x in re.findall(NUMBER, verdict)]
-        assert quoted == pytest.approx([agent, hold], abs=0.006), candles
+        assert numbers(verdict) == pytest.approx([agent, hold], abs=TWO_DECIMALS), candles
         assert ("PASS" in verdict) == (agent > hold), candles
         assert (beats_sma == "yes") == (agent > sma), candles
         if agent > hold:
             p = parse_number(re.search(rf"p = ({NUMBER})", significant).group(1))
-            assert p == pytest.approx(sharpe_test(candles)["p_value"], abs=0.006), candles
+            assert p == pytest.approx(bootstrap(sharpe_tests, candles)["p_value"], abs=TWO_DECIMALS), candles
             assert significant.startswith("no") == (p >= 0.05), candles
 
 
-@pytest.mark.parametrize("doc", [README, DOC08], ids=["README", "docs/08"])
-def test_headline_sharpes_match_metrics(doc: str, metrics: pd.DataFrame, selected: dict[str, str]) -> None:
-    for interval in ("4h", "1D"):
-        agent = result(metrics, interval, "test", selected[interval])["sharpe"]
-        hold = result(metrics, interval, "test", "buy_and_hold")["sharpe"]
-        quoted = f"{agent:+.2f}".replace("-", "−")
-        assert quoted in doc, f"{interval} agent Sharpe {quoted} not quoted"
-        assert f"{hold:+.2f}".replace("-", "−") in doc, f"{interval} buy-and-hold Sharpe not quoted"
+def headline(metrics: pd.DataFrame, selected: dict[str, str], interval: str) -> tuple[str, str]:
+    """(agent, buy-and-hold) test-window Sharpe ratios as the docs print them."""
+    agent = result(metrics, interval, "test", selected[interval])["sharpe"]
+    hold = result(metrics, interval, "test", "buy_and_hold")["sharpe"]
+    return signed(agent), signed(hold)
+
+
+def test_readme_headline_matches_metrics(metrics: pd.DataFrame, selected: dict[str, str]) -> None:
+    # The numbers are matched inside their sentence, so an unrelated "−0.05" elsewhere cannot satisfy the check.
+    (a4, h4), (a1d, h1d) = headline(metrics, selected, "4h"), headline(metrics, selected, "1D")
+    assert f"on 4h ({a4} vs {h4})" in README
+    assert f"1D candles ({a1d} vs {h1d})" in README
+
+
+def test_conclusions_headline_matches_metrics(metrics: pd.DataFrame, selected: dict[str, str]) -> None:
+    (a4, h4), (a1d, h1d), (a1h, h1h) = (headline(metrics, selected, iv) for iv in ("4h", "1D", "1h"))
+    assert f"4h {a4} and 1D {a1d} vs {h4} / {h1d} for buy-and-hold; 1h {a1h} vs {h1h}" in DOC08
