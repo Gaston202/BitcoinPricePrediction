@@ -46,3 +46,8 @@ data/external/news/
 
 # Hugging Face Space upload folder (make space)
 dist/
+
+# AI assistant files: never committed
+.claude/
+CLAUDE.md
+CLAUDE.local.md
