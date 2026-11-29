@@ -64,7 +64,7 @@ def _load_overview() -> None:
         return  # a rebuild is already running
     try:
         data = build_overview()
-        _overview = {"status": "ready", **data, "evaluation": evaluation_summary()}
+        _overview = {"status": "ready", **data, "evaluation": _evaluation()}
     except Exception as exc:
         logger.exception("Overview failed")
         _overview = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -72,15 +72,32 @@ def _load_overview() -> None:
         _overview_lock.release()
 
 
+def _evaluation() -> dict[str, Any]:
+    """The committed results; a broken results file costs only this section, not the whole Overview."""
+    try:
+        return evaluation_summary()
+    except Exception as exc:
+        logger.exception("Evaluation results unreadable")
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _rebuild_overview() -> None:
+    """Mark the overview as rebuilding first, so a page polling after Retry never reads the old error."""
+    global _overview
+    if _overview.get("status") != "ready":
+        _overview = {"status": "loading"}
+    threading.Thread(target=_load_overview, daemon=True).start()
+
+
 updater = update.BackgroundUpdater(every=SYNC_EVERY)
-updater.on_new_data(lambda _status: threading.Thread(target=_load_overview, daemon=True).start())
+updater.on_new_data(lambda _status: _rebuild_overview())
 _session: TradingSession | None = None
 _session_lock = threading.Lock()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    threading.Thread(target=_load_overview, daemon=True).start()
+    _rebuild_overview()
     if SYNC_ENABLED:
         updater.start()
     yield
@@ -107,7 +124,7 @@ def overview() -> JSONResponse:
 
 @app.post("/api/overview/refresh")
 def refresh_overview() -> JSONResponse:
-    threading.Thread(target=_load_overview, daemon=True).start()
+    _rebuild_overview()
     return ok({"status": "loading"})
 
 
@@ -125,7 +142,7 @@ def data_sync() -> JSONResponse:
         return ok({"started": True})
     status = update.sync()
     if status.added:
-        threading.Thread(target=_load_overview, daemon=True).start()
+        _rebuild_overview()
     return ok({"started": True, **status.__dict__})
 
 

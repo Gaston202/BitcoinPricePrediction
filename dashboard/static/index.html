@@ -58,8 +58,8 @@
 
       <div class="card">
         <div class="card-head">
-          <h2>Business criterion on the unseen test window (2025-07-09 → 2026-09-30)</h2>
-          <span class="hint">Selected team per candle size · chosen on 2023-01 → 2025-06 only · source: <code>reports/results/agent/</code></span>
+          <h2 id="verdictTitle">Business criterion on the unseen test window</h2>
+          <span class="hint" id="verdictHint">Selected team per candle size · source: reports/results/agent/</span>
         </div>
         <div class="table-wrap"><table class="table" id="verdictTable"></table></div>
         <p class="foot">Sharpe: same-candle / next-candle fill. Probabilistic Sharpe = chance the true Sharpe is above 0 (0.95 = evidence).</p>
@@ -87,7 +87,7 @@
             <span class="hint" id="forwardHint">Settings frozen in git before the data was downloaded</span>
           </div>
           <div class="table-wrap"><table class="table" id="forwardTable"></table></div>
-          <p class="foot">Two months of a falling market: too short to confirm the verdict. Holding cash beat every strategy.</p>
+          <p class="foot" id="forwardFoot"></p>
         </div>
       </div>
 

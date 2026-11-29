@@ -144,7 +144,7 @@ async function pollData() {
     if (!st.last_sync && st.ok) dot.className = "dot";
     $("#dataPill").title = st.ok ? `Auto-sync every ${Math.round(st.every_seconds / 60)} min` : (st.error || "");
     $("#syncBtn").disabled = !!st.syncing;
-    if (lastSeenCandle && st.last_candle && st.last_candle !== lastSeenCandle) setTimeout(loadOverview, 4000);
+    if (lastSeenCandle && st.last_candle && st.last_candle !== lastSeenCandle) scheduleOverview(4000);
     lastSeenCandle = st.last_candle;
   } catch (e) { $("#dataText").textContent = "Dashboard server unreachable"; }
 }
@@ -157,7 +157,12 @@ $("#syncBtn").addEventListener("click", async () => {
 });
 
 /* ------------------------------------------------------------ overview */
-let overviewData = null, overviewFailures = 0;
+let overviewData = null, overviewFailures = 0, overviewTimer = null;
+/* Exactly one pending overview poll at a time, however many retries or sync events ask for one. */
+function scheduleOverview(ms) {
+  clearTimeout(overviewTimer);
+  overviewTimer = setTimeout(loadOverview, ms);
+}
 function showOverviewError(msg) {
   $("#overviewLoading").hidden = true;
   $("#overviewError").hidden = false;
@@ -167,7 +172,7 @@ async function loadOverview() {
   try {
     const d = await getJSON("/api/overview");
     overviewFailures = 0;
-    if (d.status === "loading") return setTimeout(loadOverview, 1500);
+    if (d.status === "loading") return scheduleOverview(1500);
     if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
     overviewData = d;
     $("#overviewLoading").hidden = true;
@@ -178,14 +183,14 @@ async function loadOverview() {
   } catch (e) {
     overviewFailures += 1;
     if (overviewFailures >= 3) showOverviewError("The dashboard server does not answer (" + e.message + "). Is `python -m dashboard` still running?");
-    setTimeout(loadOverview, 3000);
+    scheduleOverview(3000);
   }
 }
 $("#overviewRetry").addEventListener("click", async () => {
   $("#overviewError").hidden = true;
   $("#overviewLoading").hidden = false;
   try { await getJSON("/api/overview/refresh", { method: "POST" }); } catch (e) { /* loadOverview reports it */ }
-  setTimeout(loadOverview, 1000);
+  scheduleOverview(1000);
 });
 
 function ratingBadge(r) { return `<span class="rating ${esc(r)}">${esc(r)}</span>`; }
@@ -209,7 +214,7 @@ function renderFreshness(d) {
     tiles.push(freshTile("News analyst", "not in a selected team", "the selected 1D team does not read news", "off"));
   }
   for (const [iv, t] of newsTeams) {
-    const st = news[t.team.endsWith("lexicon") ? "lexicon" : "llm"] || {};
+    const st = news[t.news_scorer] || {};
     tiles.push(freshTile(`News analyst (${iv}, ${esc(st.scorer || "?")} scores)`, st.last_day ? fmtDay(st.last_day) : "no scores",
       !st.last_day ? "no news scores: the analyst abstains on every candle"
         : st.stale ? `${st.days_behind} days behind the prices: the analyst abstains on the newer candles`
@@ -224,35 +229,59 @@ function verdictCell(row) {
 
 function renderEvaluation(ev) {
   const rows = (ev && ev.verdict) || [];
+  if (ev && ev.test_window) $("#verdictTitle").textContent = `Business criterion on the unseen test window (${ev.test_window[0]} → ${ev.test_window[1]})`;
+  if (ev && ev.development) $("#verdictHint").textContent = `Selected team per candle size · chosen on ${ev.development[0]} → ${ev.development[1]} only · source: reports/results/agent/`;
   if (!rows.length) {
-    $("#verdict").innerHTML = "<strong>No evaluation results found.</strong> Run <code>python scripts/run_agent_evaluation.py all</code>.";
+    $("#verdict").innerHTML = ev && ev.error ? `<strong>The evaluation results could not be read:</strong> ${esc(ev.error)}`
+      : "<strong>No evaluation results found.</strong> Run <code>python scripts/run_agent_evaluation.py all</code>.";
     $("#verdictTable").innerHTML = "";
-    return;
+  } else {
+    $("#verdict").innerHTML = `<strong>Verdict:</strong> ${verdictSentence(rows, ev.passed_on)} This is a learning project, not financial advice.`;
   }
-  const passed = ev.passed_on.length ? ev.passed_on.join(", ") + " candles" : "no candle size";
+  renderVerdictTable(rows);
+  renderForward(ev ? ev.forward || [] : []);
+}
+
+/* Every clause is decided by the numbers, so the sentence stays true when the results change. */
+function verdictSentence(rows, passedOn) {
+  const list = (ivs) => ivs.join(", ");
+  const all = rows.map((r) => r.interval);
+  const met = !passedOn.length ? "The business criterion is not met on any candle size."
+    : passedOn.length === all.length ? "The business criterion is met on every candle size."
+    : `The business criterion is met on ${list(passedOn)} candles only.`;
   const significant = rows.filter((r) => r.p_value != null && r.p_value < 0.05).map((r) => r.interval);
+  const sig = significant.length ? `The Sharpe difference is significant on ${list(significant)}.` : "No difference is statistically significant.";
   const smaWins = rows.filter((r) => !r.beats_sma).map((r) => r.interval);
-  $("#verdict").innerHTML = `<strong>Verdict:</strong> the business criterion is met on ${esc(passed)} only.
-    ${significant.length ? `The difference is significant on ${significant.join(", ")}.` : "No difference is statistically significant."}
-    ${smaWins.length === rows.length ? "The one-line SMA200 filter has a higher Sharpe on every candle size."
-      : smaWins.length ? `The one-line SMA200 filter has a higher Sharpe on ${smaWins.join(", ")}.` : "The agent beats the SMA200 filter on every candle size."}
-    The agent's clear benefit is risk: a test-window max drawdown of ${rows.map((r) => fmtRet(r.agent_max_dd, 0)).join(" / ")}
-    against ${rows.map((r) => fmtRet(r.bh_max_dd, 0)).join(" / ")} for buy-and-hold (${rows.map((r) => r.interval).join(" / ")}).
-    This is a learning project, not financial advice.`;
+  const sma = smaWins.length === all.length ? "The one-line SMA200 filter has a higher Sharpe on every candle size."
+    : smaWins.length ? `The one-line SMA200 filter has a higher Sharpe on ${list(smaWins)}.` : "The agent beats the SMA200 filter on every candle size.";
+  const safer = rows.filter((r) => r.agent_max_dd > r.bh_max_dd);
+  const risk = !safer.length ? "" : `${safer.length === all.length ? "Its clear benefit is risk" : `On ${list(safer.map((r) => r.interval))} it has less risk`}: max drawdown ` +
+    `${safer.map((r) => `${fmtRet(r.agent_max_dd, 0)} vs ${fmtRet(r.bh_max_dd, 0)} (${r.interval})`).join(", ")} for the agent vs buy-and-hold.`;
+  return [met, sig, sma, risk].filter(Boolean).join(" ");
+}
+
+function renderVerdictTable(rows) {
+  if (!rows.length) return;
   $("#verdictTable").innerHTML = `<thead><tr><th>Candles</th><th>Selected team</th><th class="n">Agent Sharpe</th><th class="n">Buy-and-hold</th>
     <th class="n">SMA200 filter</th><th class="n">p vs buy-and-hold</th><th class="n">Probabilistic Sharpe</th><th class="n">Max DD agent / B&amp;H</th><th>Verdict</th></tr></thead><tbody>` +
     rows.map((r) => `<tr><td>${r.interval}</td><td>${esc(r.team)}</td>
       <td class="n">${fmtSharpe(r.agent_sharpe)} / ${fmtSharpe(r.next_candle_sharpe)}</td><td class="n">${fmtSharpe(r.bh_sharpe)}</td>
       <td class="n">${fmtSharpe(r.sma_sharpe)}</td><td class="n">${fmtP(r.p_value)}</td><td class="n">${fmtProb(r.psr)}</td>
       <td class="n">${fmtRet(r.agent_max_dd, 0)} / ${fmtRet(r.bh_max_dd, 0)}</td><td>${verdictCell(r)}</td></tr>`).join("") + "</tbody>";
+}
 
-  const fwd = ev.forward || [];
+function renderForward(fwd) {
   $("#forwardHint").textContent = fwd.length ? `${fmtDay(fwd[0].start)} → ${fmtDay(fwd[0].end)} · settings frozen in git before the data was downloaded`
     : "Not run yet: python scripts/run_forward_test.py run";
-  $("#forwardTable").innerHTML = fwd.length ? `<thead><tr><th>Candles</th><th class="n">Agent</th><th class="n">Buy-and-hold</th><th class="n">SMA200</th><th class="n">Sharpe agent / B&amp;H</th></tr></thead><tbody>` +
+  $("#forwardTable").innerHTML = fwd.length ? `<thead><tr><th>Candles</th><th class="n">Agent</th><th class="n">Buy-and-hold</th><th class="n">SMA200</th><th class="n">Cash</th><th class="n">Sharpe agent / B&amp;H</th></tr></thead><tbody>` +
     fwd.map((r) => `<tr><td>${r.interval}</td><td class="n ${signCls(r.agent_return)}">${fmtRet(r.agent_return)}</td>
       <td class="n ${signCls(r.bh_return)}">${fmtRet(r.bh_return)}</td><td class="n ${signCls(r.sma_return)}">${fmtRet(r.sma_return)}</td>
-      <td class="n">${fmtSharpe(r.agent_sharpe)} / ${fmtSharpe(r.bh_sharpe)}</td></tr>`).join("") + "</tbody>" : "";
+      <td class="n">${fmtRet(r.cash_return)}</td><td class="n">${fmtSharpe(r.agent_sharpe)} / ${fmtSharpe(r.bh_sharpe)}</td></tr>`).join("") + "</tbody>" : "";
+  const best = (r) => Math.max(r.agent_return, r.bh_return, r.sma_return);
+  const cashBest = fwd.length && fwd.every((r) => r.cash_return >= best(r));
+  const btcDown = fwd.length && fwd.every((r) => r.bh_return < 0);
+  $("#forwardFoot").textContent = !fwd.length ? "" : `${btcDown ? "A falling market" : "A rising or mixed market"} over a short window: too short to confirm the verdict.` +
+    (cashBest ? " Holding cash beat every strategy." : "");
 }
 
 function renderOverview(d) {

@@ -36,7 +36,27 @@ def test_forward_rows_and_curves_are_complete_and_thinned():
 
 def test_a_fresh_clone_without_results_gets_empty_sections(tmp_path):
     summary = results.evaluation_summary(tmp_path)
-    assert summary == {"verdict": [], "passed_on": [], "forward": [], "test_curves_4h": {}}
+    assert (summary["verdict"], summary["passed_on"], summary["forward"], summary["test_curves_4h"]) == ([], [], [], {})
+    assert summary["test_window"][0] < summary["test_window"][1]  # dates come from the code, not the page
+
+
+def test_an_interrupted_forward_run_drops_only_that_interval(tmp_path):
+    fwd = pd.read_csv(results.RESULTS_DIR / "forward_metrics.csv")
+    partial = fwd[~((fwd["interval"] == "1D") & (fwd["strategy"] == "buy_and_hold"))]
+    partial.to_csv(tmp_path / "forward_metrics.csv", index=False)
+    assert [row["interval"] for row in results.forward_rows(tmp_path)] == ["1h", "4h"]
+
+
+def test_test_rows_are_matched_to_the_selected_team(tmp_path):
+    """Rows for other teams (as the ablation writes them) must not hide the selected team's p-value."""
+    for name in ("metrics.csv", "sensitivity.csv", "deflated_sharpe.csv", "selection.json"):
+        (tmp_path / name).write_bytes((results.RESULTS_DIR / name).read_bytes())
+    tests = pd.read_csv(results.RESULTS_DIR / "sharpe_tests.csv")
+    other_team = tests.assign(agent="agent:some_other_team", p_value=0.999)
+    pd.concat([tests, other_team]).to_csv(tmp_path / "sharpe_tests.csv", index=False)
+    assert [row["p_value"] for row in results.verdict_rows(tmp_path)] == [
+        row["p_value"] for row in results.verdict_rows()
+    ]
 
 
 def test_news_is_stale_when_its_scores_lag_the_prices():
@@ -51,3 +71,16 @@ def test_news_is_stale_when_its_scores_lag_the_prices():
     }
     assert news_status(old, "llm", last_candle)["stale"]
     assert news_status(pd.DataFrame({"day": []}), "llm", last_candle)["stale"]
+
+
+def test_days_the_llm_left_unrated_do_not_count_as_fresh():
+    last_candle = pd.Timestamp("2026-11-29 16:00", tz="UTC")
+    scores = pd.DataFrame(
+        {
+            "day": pd.to_datetime(["2026-11-10", "2026-11-28"]),
+            "confidence": [0.8, 0.0],
+            "reason": ["rated", "not rated by the model"],
+        }
+    )
+    status = news_status(scores, "llm", last_candle)
+    assert status["last_day"] == "2026-11-10" and status["stale"]

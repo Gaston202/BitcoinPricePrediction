@@ -14,6 +14,7 @@ from typing import Any
 
 import pandas as pd
 
+from src.evaluation.agent_backtest import DEVELOPMENT, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
 
@@ -67,8 +68,10 @@ def verdict_rows(results: Path = RESULTS_DIR) -> list[dict]:
         if agent is None or hold is None or sma is None:
             continue
         late = _next_candle_sharpe(sensitivity, iv)
-        test = None if tests.empty else _one(tests, interval=iv, window=TEST, versus="buy_and_hold")
-        probabilistic = None if dsr.empty else _one(dsr, interval=iv, window=TEST)
+        test = (
+            None if tests.empty else _one(tests, interval=iv, window=TEST, agent=f"agent:{team}", versus="buy_and_hold")
+        )
+        probabilistic = None if dsr.empty else _one(dsr, interval=iv, window=TEST, team=team)
         passed = late is not None and robust_business_criterion_met(agent["sharpe"], late, hold["sharpe"])
         rows.append(
             {
@@ -92,7 +95,10 @@ def verdict_rows(results: Path = RESULTS_DIR) -> list[dict]:
 
 
 def forward_rows(results: Path = RESULTS_DIR) -> list[dict]:
-    """The frozen agent on data after the snapshot (docs/13 §8): agent vs buy-and-hold, SMA200 and cash."""
+    """The frozen agent on data after the snapshot (docs/13 §8): agent vs buy-and-hold, SMA200 and cash.
+
+    An interval whose rows are incomplete (an interrupted run) is left out rather than failing the page.
+    """
     fwd = _read_csv("forward_metrics.csv", results)
     if fwd.empty:
         return []
@@ -103,20 +109,20 @@ def forward_rows(results: Path = RESULTS_DIR) -> list[dict]:
         if len(agent) != 1:
             continue
 
-        def ret(strategy: str, table: pd.DataFrame = here) -> float | None:
-            row = _one(table, strategy=strategy)
-            return None if row is None else float(row["total_return"])
-
+        hold, sma, cash = (_one(here, strategy=name) for name in ("buy_and_hold", "sma200_filter", "cash"))
+        if hold is None or sma is None or cash is None:
+            continue
         rows.append(
             {
                 "interval": iv,
                 "start": agent["start"].iloc[0],
                 "end": agent["end"].iloc[0],
                 "agent_return": float(agent["total_return"].iloc[0]),
-                "bh_return": ret("buy_and_hold"),
-                "sma_return": ret("sma200_filter"),
+                "bh_return": float(hold["total_return"]),
+                "sma_return": float(sma["total_return"]),
+                "cash_return": float(cash["total_return"]),
                 "agent_sharpe": float(agent["sharpe"].iloc[0]),
-                "bh_sharpe": float(here.loc[here["strategy"] == "buy_and_hold", "sharpe"].iloc[0]),
+                "bh_sharpe": float(hold["sharpe"]),
             }
         )
     return rows
@@ -146,7 +152,10 @@ def test_window_curves(interval: str = "4h", results: Path = RESULTS_DIR) -> dic
 
 def evaluation_summary(results: Path = RESULTS_DIR) -> dict[str, Any]:
     verdict = verdict_rows(results)
+    test_start, test_end, _note = WINDOWS[TEST]
     return {
+        "test_window": [test_start.date().isoformat(), test_end.date().isoformat()],
+        "development": [DEVELOPMENT[0].date().isoformat(), DEVELOPMENT[1].date().isoformat()],
         "verdict": verdict,
         "passed_on": [row["interval"] for row in verdict if row["passed"]],
         "forward": forward_rows(results),

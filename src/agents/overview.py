@@ -18,7 +18,7 @@ from src import config
 from src.agents.config import config_for
 from src.agents.graph import run_backtest
 from src.agents.market_data import attach_news, attach_sentiment, compute_indicators
-from src.agents.news_sentiment import load_sentiment
+from src.agents.news_sentiment import is_unrated, load_sentiment
 from src.agents.session import period_start, sentiment_series
 from src.data import update
 from src.evaluation import forward_test, portfolio
@@ -68,12 +68,13 @@ def _sharpe(equity: pd.Series, interval: str, initial_cash: float) -> float:
     return portfolio.sharpe(portfolio.bar_returns(equity, initial_cash).to_numpy(), periods_per_year(interval))
 
 
-def selected_teams() -> dict[str, str]:
-    """The team chosen on the development period per candle size ("core" if no selection was saved)."""
+def selected_teams(intervals=OVERVIEW_INTERVALS) -> dict[str, str]:
+    """The team chosen on the development period per candle size ("core" where no selection was saved)."""
     try:
-        return load_selection()["team"]
+        chosen = load_selection()["team"]
     except (OSError, ValueError, KeyError):
-        return {}
+        chosen = {}
+    return {iv: chosen.get(iv, "core") for iv in intervals}
 
 
 def team_analysts(team: str) -> list[str]:
@@ -90,7 +91,12 @@ def news_scores(scorer: str) -> pd.DataFrame:
 
 
 def news_status(scores: pd.DataFrame, scorer: str, last_candle: pd.Timestamp) -> dict:
-    """How far the news analyst's scores lag the price data; the analyst abstains on unscored days."""
+    """How far the news analyst's scores lag the price data; the analyst abstains on unscored days.
+
+    Days the LLM left unrated are placeholders, not scores, so they do not count as fresh.
+    """
+    if len(scores) and "reason" in scores and "confidence" in scores:
+        scores = scores[~is_unrated(scores)]
     if scores.empty:
         return {"scorer": scorer, "last_day": None, "days_behind": None, "stale": True}
     last_day = pd.to_datetime(scores["day"]).max().tz_localize(None).normalize()
@@ -175,8 +181,9 @@ def build_overview() -> dict[str, Any]:
     log_ret = np.log(close_d / close_d.shift(1))
     sent = sentiment_series()
     last = hourly.dropna(subset=["close"])
-    teams = {iv: selected_teams().get(iv, "core") for iv in OVERVIEW_INTERVALS}
-    scores = {scorer: news_scores(scorer) for scorer in set(TEAM_NEWS_SCORER.values())}
+    teams = selected_teams()
+    used = {TEAM_NEWS_SCORER[team] for team in teams.values() if team in TEAM_NEWS_SCORER}
+    scores = {scorer: news_scores(scorer) for scorer in sorted(used)}
 
     indicators = {}
     for iv in OVERVIEW_INTERVALS:
@@ -217,7 +224,10 @@ def build_overview() -> dict[str, Any]:
             "fear_greed_rows": int(len(sent["fear_greed"])),
             "fear_greed_last": sent["fear_greed"].index.max().isoformat() if len(sent["fear_greed"]) else None,
         },
-        "teams": {iv: {"team": team, "analysts": team_analysts(team)} for iv, team in teams.items()},
+        "teams": {
+            iv: {"team": team, "analysts": team_analysts(team), "news_scorer": TEAM_NEWS_SCORER.get(team)}
+            for iv, team in teams.items()
+        },
         "news": {scorer: news_status(table, scorer, last_candle) for scorer, table in scores.items()},
         "price": _series(close_d),
         "volatility": _series(log_ret.rolling(30).std() * np.sqrt(365) * 100, 1),
