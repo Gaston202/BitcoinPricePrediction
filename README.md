@@ -104,8 +104,8 @@ notebooks/
   05_modeling.ipynb              walk-forward protocol, targets, per-window features, 9 models, calibration, live rerun
   06_evaluation.ipynb            baselines (incl. reversal), revised criterion, sign-AUC, calibration, stability
   07_modeling_iteration.ipynb    four iterations, what changed and why, saved final model
-  08_agent_evaluation.ipynb      business criterion for every approach (multi-agent, news, rules on ML, LLM agent),
-                                 final scoreboard and pick
+  08_agent_evaluation.ipynb      the final pick, the single LLM agent: leakage check, results, robustness,
+                                 what it decides on, final scoreboard and verdict
 reports/figures/                 PNGs exported by the notebooks for the report
 src/
   config.py                      all constants (symbol, dates, gap threshold, fees)

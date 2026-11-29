@@ -1,6 +1,6 @@
 # Rules-Based Strategy on the Two Models (no agent)
 
-Notebook: `notebooks/08_agent_evaluation.ipynb` §4. Code: `src/evaluation/rule_strategy.py`. Run: `make rule` (= `python scripts/run_rule_strategy.py`, ~30 s once the
+Notebook: `notebooks/08_agent_evaluation.ipynb` §2 (summary). Code: `src/evaluation/rule_strategy.py`. Run: `make rule` (= `python scripts/run_rule_strategy.py`, ~30 s once the
 agent results exist). Tests: `tests/test_rule_strategy.py`. Results: `reports/results/rule/*.csv`.
 
 ## 1. Question

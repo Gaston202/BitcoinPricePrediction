@@ -1,6 +1,6 @@
 # Single LLM Agent: one model decides, with on-chain, sentiment, news and the ML models
 
-Notebook: `notebooks/08_agent_evaluation.ipynb` §5 (final pick: §6). Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
+Notebook: `notebooks/08_agent_evaluation.ipynb` §3–10. Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
 `src/data/onchain.py` (free on-chain data). Run: `scripts/run_llm_agent.py`. Tests: `tests/test_llm_agent.py`.
 Results: `reports/results/llm_agent/`. Every LLM answer is cached in `data/external/llm_agent_responses*.jsonl`,
 so the evaluation can be rerun without calling any model.
@@ -79,7 +79,7 @@ were shown to Claude Haiku 5.5, which was asked for the calendar year and the di
 | Strategy | Return | Sharpe | Max drawdown | Trades |
 |---|---|---|---|---|
 | **LLM, long/short** | **+41.1%** | **1.04** | −20.8% | **15** |
-| LLM, long/short, one-candle delay | +36.1% | 0.95 | −21.4% | 15 |
+| LLM, long/short, one-candle delay | +36.1% | 0.94 | −21.4% | 15 |
 | **LLM, long-only** | +6.5% | 0.36 | −20.8% | 5 |
 | LLM, long-only, one-candle delay | +4.2% | 0.27 | −21.4% | 5 |
 | Trend rule long/short (4h SMA200) | +25.3% | 0.69 | −23.9% | 75 |
