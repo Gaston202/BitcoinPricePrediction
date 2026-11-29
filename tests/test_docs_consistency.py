@@ -196,15 +196,19 @@ def test_verdict_table_matches_metrics(
 
 
 def test_deflated_sharpe_table_matches_results() -> None:
+    """Development: Sharpe, PSR, DSR (per-interval / all-interval trial counts). Test window: Sharpe, PSR."""
     dsr = pd.read_csv(RESULTS / "deflated_sharpe.csv")
-    for candles, *cells in markdown_table(DOC13, "| Candles | Development Sharpe"):
-        for window, (sharpe, psr, deflated) in (("development", cells[:3]), ("test", cells[3:])):
-            rows = dsr[(dsr["interval"] == candles) & (dsr["window"] == window)].set_index("trials_counted")
-            assert parse_number(sharpe) == pytest.approx(rows["sharpe"].iloc[0], abs=TWO_DECIMALS), candles
-            assert parse_number(psr) == pytest.approx(rows["psr"].iloc[0], abs=TWO_DECIMALS), candles
-            quoted = numbers(deflated)
-            expected = [rows.loc["this interval", "dsr"], rows.loc["all intervals", "dsr"]]
-            assert quoted == pytest.approx(expected, abs=TWO_DECIMALS), (candles, window)
+    for candles, dev_sharpe, dev_psr, deflated, test_sharpe, test_psr in markdown_table(
+        DOC13, "| Candles | Development Sharpe"
+    ):
+        dev = dsr[(dsr["interval"] == candles) & (dsr["window"] == "development")].set_index("trials_counted")
+        test = dsr[(dsr["interval"] == candles) & (dsr["window"] == "test")].iloc[0]
+        assert parse_number(dev_sharpe) == pytest.approx(dev["sharpe"].iloc[0], abs=TWO_DECIMALS), candles
+        assert parse_number(dev_psr) == pytest.approx(dev["psr"].iloc[0], abs=TWO_DECIMALS), candles
+        expected = [dev.loc["this interval", "dsr"], dev.loc["all intervals", "dsr"]]
+        assert numbers(deflated) == pytest.approx(expected, abs=TWO_DECIMALS), candles
+        assert parse_number(test_sharpe) == pytest.approx(test["sharpe"], abs=TWO_DECIMALS), candles
+        assert parse_number(test_psr) == pytest.approx(test["psr"], abs=TWO_DECIMALS), candles
 
 
 def test_forward_test_table_matches_results() -> None:
@@ -236,7 +240,8 @@ def test_forward_test_table_matches_results() -> None:
     for versus, label in (("buy_and_hold", "Agent vs buy-and-hold"), ("sma200_filter", "Agent vs SMA200")):
         key = next(k for k in rows if k.startswith(label))
         for interval, cell in zip(("1h", "4h", "1D"), rows[key], strict=True):
-            t = tests[(tests["interval"] == interval) & (tests["versus"] == versus)].iloc[0]
+            same = (tests["interval"] == interval) & (tests["versus"] == versus) & (tests["execution"] == "same candle")
+            t = tests[same].iloc[0]
             expected = [t["sharpe_diff"], t["ci_low"], t["ci_high"], t["p_value"]]
             assert numbers(cell) == pytest.approx(expected, abs=TWO_DECIMALS), (label, interval)
 

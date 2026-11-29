@@ -31,11 +31,11 @@ predictive value on its own ([`docs/12`](docs/12_news_sentiment.md)).
 
 **Business criterion verdict:** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32),
 also when every trade is filled one candle later. On 1D candles (+0.18 vs −0.34) the pass disappears with that delay
-(−1.04), so it does not count, and 1h fails. **No difference is statistically significant**, the Deflated Sharpe
-Ratio finds no evidence of a positive true Sharpe on the test window, and **a one-line 200-candle moving-average
+(−1.04), so it does not count, and 1h fails. **No difference is statistically significant**, the Probabilistic
+Sharpe Ratio finds no evidence of a positive true Sharpe on the test window, and **a one-line 200-candle moving-average
 filter does as well or better** in 5 of 6 out-of-sample cases. The agent's clear benefit is risk: a max drawdown of
 −16 to −20% instead of −53%. A **forward test** of the frozen configuration (2026-10-01 → 11-29, BTC −28 to −30%) is
-consistent: the agents lost 2–7%, no win over buy-and-hold is significant, and holding cash beat everything.
+consistent: the agents lost 2–7% (none of the wins over buy-and-hold is convincing), and holding cash beat everything.
 Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md).
 
 > **Just want to run it?** Step-by-step commands and the full list of tools: [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
