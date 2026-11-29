@@ -63,6 +63,12 @@ def test_download_is_resumable_and_snapshot_merges_the_cache(tmp_path, monkeypat
     cov = news.coverage(df, "2024-03-01", "2024-03-06")
     assert list(cov["headlines"]) == [1, 1, 1, 1, 0, 0]
 
+    # The forward test freezes only its own days from the shared cache.
+    part = news.build_snapshot(
+        "hn", out=tmp_path / "part.parquet", start=pd.Timestamp("2024-03-02", tz="UTC"), end=DAY - pd.Timedelta("2D")
+    )
+    assert sorted(part["day"].dt.day.unique()) == [2, 3]
+
 
 def test_download_retries_after_a_throttled_answer(tmp_path, monkeypatch):
     monkeypatch.setattr(news, "NEWS_DIR", tmp_path)

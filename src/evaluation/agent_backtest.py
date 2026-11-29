@@ -68,7 +68,12 @@ def available_teams() -> tuple[str, ...]:
 
 def price_frames() -> dict[str, pd.DataFrame]:
     """Cleaned 1h / 4h / 1D candles of the frozen snapshot (never the live updates)."""
-    hourly = fill_gaps(load_snapshot())
+    return frames_from_raw(load_snapshot())
+
+
+def frames_from_raw(raw: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Apply the gap policy to raw hourly candles and resample them to every agent interval."""
+    hourly = fill_gaps(raw)
     frames = {"1h": hourly}
     for rule in config.RESAMPLE_INTERVALS:
         frames[rule] = resample_ohlcv(hourly, rule)
@@ -136,11 +141,14 @@ def segment(
     data: MarketData,
     interval: str,
     start: pd.Timestamp,
-    end: pd.Timestamp,
+    end: pd.Timestamp | None,
     team: str = "core",
     use_quant: bool = True,
 ) -> pd.DataFrame:
-    """The indicator rows of [start, end]; on 1h the quant model is trained on candles before `start`."""
+    """The indicator rows of [start, end] (end=None: up to the last candle).
+
+    On 1h the quant model is trained on candles strictly before `start`.
+    """
     ind = data.table(interval, TEAM_NEWS_SCORER.get(team, "llm"))
     if interval == "1h" and use_quant:
         # The features and model depend only on the start, not on the team: compute them once.

@@ -222,11 +222,19 @@ def download(start: str, end: str, source: str = "hn", fetch: Callable | None = 
 
 
 # --------------------------------------------------------------------------- snapshot
-def build_snapshot(source: str = "hn", out: Path = HEADLINES_FILE) -> pd.DataFrame:
-    """Merge one source's cached days into the frozen headline table."""
+def build_snapshot(
+    source: str = "hn", out: Path = HEADLINES_FILE, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None
+) -> pd.DataFrame:
+    """Merge one source's cached days in [start, end] (default: all) into a frozen headline table.
+
+    The cache holds every day ever downloaded; the bounds let the forward test freeze only its own
+    days without touching the evaluation's snapshot.
+    """
+    days = [(pd.Timestamp(p.stem, tz="UTC"), p) for p in sorted(cache_dir(source).glob("*.json"))]
     frames = [
-        tidy_day(json.loads(p.read_text()), pd.Timestamp(p.stem, tz="UTC"), source)
-        for p in sorted(cache_dir(source).glob("*.json"))
+        tidy_day(json.loads(p.read_text()), day, source)
+        for day, p in days
+        if (start is None or day >= start) and (end is None or day <= end)
     ]
     frames = [f for f in frames if len(f)]
     if not frames:
