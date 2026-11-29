@@ -6,6 +6,8 @@ Run the steps in order and commit after each one, so git shows the settings were
     python scripts/run_forward_test.py freeze-inputs --sync     # 2. sync Binance, freeze prices + HN news (lexicon)
     python scripts/run_forward_test.py run                      # 3. frozen agents + baselines -> reports/results/agent/
 
+    python scripts/run_forward_test.py seed-live                # fresh install / Docker: frozen data -> data/live/
+
 No OpenRouter quota is used: the news of the forward window is scored with the lexicon only.
 """
 
@@ -58,9 +60,14 @@ def step_run() -> None:
     print(tests.round(3).to_string())
 
 
+def step_seed_live() -> None:
+    added = ft.seed_live_data()
+    print(f"Seeded data/live/ with {added} frozen candles" if added else "data/live/ already has data: left as is")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["freeze-config", "freeze-inputs", "run"])
+    parser.add_argument("step", choices=["freeze-config", "freeze-inputs", "run", "seed-live"])
     parser.add_argument("--sync", action="store_true", help="freeze-inputs: sync Binance data first")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -68,6 +75,8 @@ def main() -> None:
         step_freeze_config()
     elif args.step == "freeze-inputs":
         step_freeze_inputs(args.sync)
+    elif args.step == "seed-live":
+        step_seed_live()
     else:
         step_run()
 

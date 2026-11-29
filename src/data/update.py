@@ -68,7 +68,7 @@ def read_status() -> SyncStatus:
         return SyncStatus()
 
 
-def _write_status(status: SyncStatus) -> None:
+def write_status(status: SyncStatus) -> None:
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
     STATUS_FILE.write_text(json.dumps(asdict(status), indent=2))
 
@@ -180,7 +180,7 @@ def sync(now: pd.Timestamp | None = None, with_sentiment: bool = True, fetch=Non
     status.last_candle = combined_last.isoformat()
     status.live_candles = int(len(live))
     status.added = added
-    _write_status(status)
+    write_status(status)
     return status
 
 

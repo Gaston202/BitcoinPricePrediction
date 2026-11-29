@@ -76,3 +76,71 @@ def test_run_uses_only_the_forward_window(market, monkeypatch):
 def test_a_missing_live_file_gives_an_empty_forward_table():
     missing = pd.Series(dtype=float)  # what update.load_funding() returns when the file does not exist
     assert ft._after_snapshot(missing).empty
+
+
+# --------------------------------------------------------------------------- seeding a fresh install
+@pytest.fixture
+def fresh_install(tmp_path, monkeypatch):
+    """A project with a 2-day snapshot, frozen forward files and an empty data/live/."""
+    from src import config
+    from src.data import external, update
+
+    hours = pd.date_range("2026-09-29", periods=48 + 24, freq="1h", tz="UTC", name="open_time")
+    bars = _bars(len(hours), "1h").set_index(hours)
+    bars["number_of_trades"] = 10
+    bars["quote_asset_volume"] = bars["volume"] * bars["close"]
+    bars["taker_buy_quote_volume"] = bars["taker_buy_base_volume"] * bars["close"]
+    bars["close_time"] = hours + pd.Timedelta("1h") - pd.Timedelta("1ms")
+    snapshot, forward = bars.iloc[:48], bars.iloc[48:]
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    snapshot.to_parquet(raw / "btcusdt_1h_20260929_20260930.parquet")
+    monkeypatch.setattr(config, "RAW_DIR", raw)
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "interim")
+
+    frozen = tmp_path / "forward"
+    frozen.mkdir()
+    forward.to_parquet(frozen / "c.parquet")
+    day = pd.Timestamp("2026-10-01", tz="UTC")
+    pd.DataFrame({"funding_rate": [0.0002]}, index=pd.Index([day], name="time")).to_parquet(frozen / "f.parquet")
+    pd.DataFrame({"fear_greed": [40.0]}, index=pd.Index([day], name="time")).to_parquet(frozen / "g.parquet")
+    for name, file in {"CANDLES_FILE": "c", "FUNDING_FILE": "f", "FEAR_GREED_FILE": "g"}.items():
+        monkeypatch.setattr(ft, name, frozen / f"{file}.parquet")
+    old = pd.Timestamp("2026-09-30", tz="UTC")
+    monkeypatch.setattr(external, "load_funding", lambda: pd.Series([0.0001], index=[old], name="funding_rate"))
+    monkeypatch.setattr(external, "load_fear_greed", lambda: pd.Series([55.0], index=[old], name="fear_greed"))
+
+    live = tmp_path / "live"
+    for name, file in {"LIVE_CANDLES": "c", "FUNDING_FILE": "f", "FEAR_GREED_FILE": "g"}.items():
+        monkeypatch.setattr(update, name, live / f"{file}.parquet")
+    monkeypatch.setattr(update, "LIVE_DIR", live)
+    monkeypatch.setattr(update, "STATUS_FILE", live / "s.json")
+    return forward
+
+
+def test_seeding_gives_a_fresh_install_the_frozen_forward_data(fresh_install):
+    from src.data import update
+
+    assert ft.seed_live_data() == len(fresh_install)
+    assert update.load_latest("1h").index.max() == fresh_install.index.max()  # replay reaches the forward months
+    status = update.read_status()
+    assert status.last_candle == fresh_install.index.max().isoformat()
+    assert status.last_sync is None  # nothing was downloaded, so the header must not claim a sync
+
+
+def test_seeding_keeps_the_history_before_the_forward_window(fresh_install):
+    from src.data import update
+
+    ft.seed_live_data()
+    assert update.load_funding().tolist() == [0.0001, 0.0002]
+    assert update.load_fear_greed().tolist() == [55.0, 40.0]
+
+
+def test_seeding_never_overwrites_synced_data(fresh_install):
+    from src.data import update
+
+    synced = fresh_install.iloc[:5]
+    update.LIVE_DIR.mkdir(parents=True)
+    synced.to_parquet(update.LIVE_CANDLES)
+    assert ft.seed_live_data() == 0
+    assert len(update.load_live_candles()) == len(synced)

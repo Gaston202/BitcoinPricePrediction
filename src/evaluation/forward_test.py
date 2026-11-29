@@ -150,6 +150,30 @@ def _extend(frozen: pd.Series, path: Path, column: str) -> pd.Series:
     return joined[~joined.index.duplicated(keep="last")].sort_index()
 
 
+def seed_live_data() -> int:
+    """Give a fresh install the frozen post-snapshot data as if it had been synced; return the candles added.
+
+    data/live/ is not in git, so a new clone or a Docker image would otherwise start at the snapshot and Replay
+    could not show the forward-test months without Binance. Funding and Fear & Greed get the snapshot history
+    plus the forward rows, like a real sync. Data a sync already downloaded is never overwritten.
+    """
+    if update.LIVE_CANDLES.exists() or not CANDLES_FILE.exists():
+        return 0
+    candles = pd.read_parquet(CANDLES_FILE)
+    update.LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    candles.to_parquet(update.LIVE_CANDLES)
+    _extend(external.load_funding(), FUNDING_FILE, "funding_rate").to_frame("funding_rate").to_parquet(
+        update.FUNDING_FILE
+    )
+    _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed").to_frame("fear_greed").to_parquet(
+        update.FEAR_GREED_FILE
+    )
+    # No last_sync: the header then shows the data's real age instead of claiming a download happened.
+    update.write_status(update.SyncStatus(last_candle=candles.index.max().isoformat(), live_candles=len(candles)))
+    update.rebuild_latest()
+    return len(candles)
+
+
 def load_market_data(record: dict) -> MarketData:
     """The evaluation's indicator tables over snapshot + forward data (warm-up comes from the snapshot).
 
