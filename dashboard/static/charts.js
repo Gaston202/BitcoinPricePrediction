@@ -1,0 +1,121 @@
+/* Chart.js theme and builders shared by the tabs. Colors are read from the CSS tokens, so a theme or
+   projector switch only has to rebuild the charts. */
+"use strict";
+
+const charts = {};
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const large = () => document.documentElement.dataset.size === "large";
+
+function palette() {
+  return {
+    ink: token("--ink"), ink2: token("--ink-2"), muted: token("--ink-muted"), grid: token("--grid"),
+    surface: token("--surface"), band: token("--band"),
+    s1: token("--series-1"), s2: token("--series-2"), s3: token("--series-3"),
+  };
+}
+
+function applyChartDefaults() {
+  const c = palette();
+  Object.assign(Chart.defaults, { color: c.ink2, borderColor: c.grid, animation: false });
+  Chart.defaults.font.family = token("--font");
+  Chart.defaults.font.size = large() ? 15 : 13;
+  Chart.defaults.plugins.legend.display = false;  // every chart has an HTML legend above it
+  Object.assign(Chart.defaults.plugins.tooltip, {
+    backgroundColor: c.surface, titleColor: c.ink, bodyColor: c.ink2, borderColor: c.grid, borderWidth: 1, padding: 10,
+    boxPadding: 4, usePointStyle: true,
+  });
+  Chart.defaults.elements.line.borderWidth = large() ? 3 : 2;
+  Chart.defaults.elements.point.radius = 0;
+  Chart.defaults.elements.point.hoverRadius = 5;
+}
+
+function makeChart(id, config) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), config);
+  return charts[id];
+}
+
+const timeScale = (unit) => ({ type: "time", time: unit ? { unit } : {}, grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 24 } });
+const valueScale = (opts = {}) => ({ grid: { color: palette().grid }, border: { display: false }, ...opts });
+const usdAxis = { callback: (v) => fmt.usd(v) };
+const timeTitle = (withTime) => (items) => withTime ? fmt.dateTime(items[0].parsed.x) : fmt.date(items[0].parsed.x);
+const xy = (points) => (points || []).map((p) => ({ x: p.t, y: p.v }));
+
+/* Shaded bands behind a chart: vertical (from/to dates) or horizontal (yFrom/yTo), with an optional label. */
+Chart.register({
+  id: "bands",
+  beforeDatasetsDraw(chart, _args, opts) {
+    if (!opts || !opts.items) return;
+    const { ctx, chartArea: a, scales: { x, y } } = chart;
+    ctx.save();
+    ctx.font = `${Chart.defaults.font.size - 1}px ${Chart.defaults.font.family}`;
+    for (const b of opts.items) {
+      let x0 = a.left, x1 = a.right, y0 = a.top, y1 = a.bottom;
+      if (b.from !== undefined) {
+        x0 = Math.max(x.getPixelForValue(+new Date(b.from)), a.left);
+        x1 = Math.min(x.getPixelForValue(+new Date(b.to)), a.right);
+      } else {
+        y0 = Math.max(y.getPixelForValue(b.yTo), a.top);
+        y1 = Math.min(y.getPixelForValue(b.yFrom), a.bottom);
+      }
+      if (x1 <= x0 || y1 <= y0) continue;
+      ctx.fillStyle = palette().band;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      if (b.label) { ctx.fillStyle = palette().ink2; ctx.textAlign = "right"; ctx.fillText(b.label, x1 - 6, y0 + 14); }
+    }
+    ctx.restore();
+  },
+});
+
+/* Value labels at the end of each bar (the grouped comparison bars: color is never the only cue). */
+Chart.register({
+  id: "valueLabels",
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts || !opts.format) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.fillStyle = palette().ink;
+    ctx.font = `600 ${Chart.defaults.font.size - 1}px ${Chart.defaults.font.family}`;
+    ctx.textAlign = "center";
+    chart.data.datasets.forEach((ds, i) => {
+      chart.getDatasetMeta(i).data.forEach((bar, j) => {
+        const v = ds.data[j];
+        if (v == null) return;
+        ctx.textBaseline = v >= 0 ? "bottom" : "top";
+        ctx.fillText(opts.format(v), bar.x, bar.y + (v >= 0 ? -4 : 4));
+      });
+    });
+    ctx.restore();
+  },
+});
+
+/**
+ * Grouped bars: one group per category, one bar per series, a value on every bar.
+ * series = [{ label, color, data, dashed }]; dashed adds an outline for the series whose fill is low-contrast.
+ */
+function groupedBars(id, categories, series, format, { min, max } = {}) {
+  const c = palette();
+  return makeChart(id, {
+    type: "bar",
+    data: {
+      labels: categories,
+      datasets: series.map((s) => ({
+        label: s.label, data: s.data, backgroundColor: s.color, borderRadius: 4,
+        borderColor: s.dashed ? c.ink2 : c.surface, borderWidth: s.dashed ? 1.5 : 0, borderSkipped: false,
+        categoryPercentage: 0.66, barPercentage: 0.82,
+      })),
+    },
+    options: {
+      maintainAspectRatio: false,
+      layout: { padding: { top: 24, bottom: 4 } },
+      scales: {
+        x: { grid: { display: false }, border: { display: false } },
+        y: valueScale({ min, max, grace: "12%", ticks: { maxTicksLimit: 6, callback: (v) => format(v) } }),
+      },
+      plugins: {
+        valueLabels: { format },
+        tooltip: { callbacks: { label: (it) => ` ${it.dataset.label}: ${format(it.parsed.y)}` } },
+      },
+    },
+  });
+}
