@@ -5,7 +5,7 @@ An ML model trained on historical Binance OHLCV data predicts the direction of B
 An AI agent combines those predictions with news sentiment and market indicators to make
 allocation decisions, and the strategy is evaluated through a historical backtest.
 
-The project follows **CRISP-DM**. Current status (2026-11-23): **Phases 1–5 are complete**, with four modeling
+The project follows **CRISP-DM**. Current status (2026-11-29): **Phases 1–5 are complete**, with four modeling
 iterations and a fully evaluated trading agent. The selected direction model is **1h, binary (up/down), LightGBM, Platt-calibrated**. It beats the
 majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small: about 54% hourly
 accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. Trading performance (the
@@ -37,7 +37,7 @@ source .venv/bin/activate           # Windows (Git Bash): source .venv/Scripts/a
 pip install -r requirements.txt
 
 pytest                              # unit tests: gap policy, outliers, resampling, labels, features, baselines
-jupyter notebook notebooks/         # run the notebooks in order, 01 → 07
+jupyter notebook notebooks/         # run the notebooks in order, 01 → 09
 ```
 
 The raw data snapshot is already in `data/raw/`, so **you do not need to download anything**.

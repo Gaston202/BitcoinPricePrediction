@@ -21,14 +21,12 @@ All commands are run from the project root folder `BitcoinPricePrediction`.
 ```powershell
 git clone https://github.com/Gaston202/BitcoinPricePrediction.git
 cd BitcoinPricePrediction
-git checkout hybrid-version
 ```
 
 Already have the folder? Open it in a terminal and update it:
 
 ```powershell
-git fetch origin
-git checkout hybrid-version
+git checkout master
 git pull
 ```
 
