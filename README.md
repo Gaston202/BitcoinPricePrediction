@@ -42,8 +42,8 @@ Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [
 > In short: `pip install -r requirements.txt`, then `python -m dashboard`. Tests: `make test`; the whole agent
 > evaluation: `make agent`.
 >
-> **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 16-page beginner-friendly guide
-> from feature engineering to the final models, with every key figure explained.
+> **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 22-page beginner-friendly guide
+> from feature engineering to the trading agent, the news study and the honest verdict, with every key figure explained.
 
 ## Quick start
 
