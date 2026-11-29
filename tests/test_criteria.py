@@ -6,6 +6,7 @@ from src.evaluation.criteria import (
     data_mining_criterion_met,
     hard_prediction_scores,
     macro_roc_auc,
+    robust_business_criterion_met,
 )
 
 CLASSES = [-1.0, 0.0, 1.0]
@@ -54,3 +55,9 @@ def test_business_criterion_is_a_strict_sharpe_comparison():
     assert business_criterion_met(strategy_sharpe=0.1, buy_and_hold_sharpe=-0.3)
     assert not business_criterion_met(strategy_sharpe=-0.5, buy_and_hold_sharpe=-0.3)
     assert not business_criterion_met(strategy_sharpe=0.5, buy_and_hold_sharpe=0.5)  # tie doesn't count
+
+
+def test_robust_business_criterion_needs_both_fill_timings():
+    assert robust_business_criterion_met(-0.05, 0.05, -0.32)  # 4h: passes both ways
+    assert not robust_business_criterion_met(0.18, -1.04, -0.34)  # 1D: only with same-candle fills
+    assert not robust_business_criterion_met(-1.17, -1.24, -0.31)  # 1h: fails both ways

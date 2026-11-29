@@ -13,6 +13,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from src.evaluation.criteria import robust_business_criterion_met
+
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "reports" / "results" / "agent"
 
@@ -185,7 +187,7 @@ def test_verdict_table_matches_metrics(
         late = next_candle_sharpe(candles)
         assert numbers(same) == pytest.approx([agent, hold], abs=TWO_DECIMALS), candles
         assert numbers(delayed) == pytest.approx([late, hold], abs=TWO_DECIMALS), candles
-        assert ("PASS" in verdict) == (agent > hold and late > hold), candles
+        assert ("PASS" in verdict) == robust_business_criterion_met(agent, late, hold), candles
         assert (beats_sma == "yes") == (agent > sma), candles
         if agent > hold:
             p = parse_number(re.search(rf"p = ({NUMBER})", significant).group(1))
