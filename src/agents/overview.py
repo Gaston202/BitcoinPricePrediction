@@ -16,10 +16,10 @@ from src import config
 from src.agents.config import config_for
 from src.agents.graph import run_backtest
 from src.agents.market_data import attach_news, attach_sentiment, compute_indicators
-from src.agents.news_sentiment import is_unrated, load_sentiment
-from src.agents.session import period_start, sentiment_series
+from src.agents.news_sentiment import is_unrated
+from src.agents.session import news_scores, period_start, sentiment_series
 from src.data import update
-from src.evaluation import forward_test, portfolio
+from src.evaluation import portfolio
 from src.evaluation.agent_backtest import TEAM_LABELS, TEAM_NEWS_SCORER, TEAMS
 from src.evaluation.agent_experiments import load_selection
 from src.evaluation.baselines import periods_per_year
@@ -97,15 +97,6 @@ def selected_teams(intervals=OVERVIEW_INTERVALS) -> dict[str, str]:
 
 def team_analysts(team: str) -> list[str]:
     return list(TEAMS.get(team, TEAMS["core"]))
-
-
-def news_scores(scorer: str) -> pd.DataFrame:
-    """Frozen daily news scores, plus the forward-test days when that scorer has them (the lexicon)."""
-    frozen = load_sentiment(scorer)
-    if scorer != forward_test.NEWS_SCORER or not forward_test.SENTIMENT_FILE.exists():
-        return frozen
-    forward = pd.read_parquet(forward_test.SENTIMENT_FILE)
-    return pd.concat([frozen, forward], ignore_index=True).drop_duplicates("day", keep="last")
 
 
 def news_status(scores: pd.DataFrame, scorer: str, last_candle: pd.Timestamp) -> dict:

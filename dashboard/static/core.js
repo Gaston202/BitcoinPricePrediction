@@ -8,7 +8,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 /* fetch + JSON with the HTTP status checked: a 500 page must not be parsed as data. */
 /* A random id per browser tab: the server keeps one trading session per id, so visitors never share one. It
-   survives a reload (sessionStorage), which lets the page pick up its own running session. */
+   survives a reload (sessionStorage), which lets the page pick up its own running session; a duplicated tab
+   copies sessionStorage, so it shares the original's session. */
 const VISITOR = (() => {
   const fresh = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
   try {

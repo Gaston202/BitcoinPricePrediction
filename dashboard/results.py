@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, TEAMS, WINDOWS
+from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, TEAM_NEWS_SCORER, TEAMS, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
 
@@ -50,7 +50,15 @@ def default_teams(intervals, results: Path = RESULTS_DIR) -> dict[str, dict]:
     teams = {}
     for iv in intervals:
         name = selected.get(iv, FALLBACK_TEAM)
-        teams[iv] = {"team": name, "label": TEAM_LABELS[name], "analysts": TEAMS[name], "selected": iv in selected}
+        if name not in TEAMS:  # a selection.json older than the team list
+            name = FALLBACK_TEAM
+        teams[iv] = {
+            "team": name,
+            "label": TEAM_LABELS[name],
+            "analysts": TEAMS[name],
+            "news_scorer": TEAM_NEWS_SCORER.get(name),
+            "selected": selected.get(iv) == name,
+        }
     return teams
 
 

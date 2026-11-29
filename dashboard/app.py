@@ -27,7 +27,7 @@ from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
 from src.agents.overview import build_overview, current_freshness, news_status
-from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession
+from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession, news_scores
 from src.data import binance, update
 from src.evaluation import forward_test
 
@@ -118,7 +118,7 @@ updater = update.BackgroundUpdater(every=SYNC_EVERY)
 updater.on_new_data(lambda _status: _rebuild_overview())
 # One trading session per visitor (browser tab), so two people never stop or replace each other's session. Each
 # session holds its candles and decisions in memory: past the cap, the one polled least recently is closed.
-MAX_SESSIONS = int(os.getenv("BTC_MAX_SESSIONS", "3"))
+MAX_SESSIONS = max(1, int(os.getenv("BTC_MAX_SESSIONS", "3")))
 SHARED_VISITOR = "shared"  # requests without a visitor id (scripts, curl, the tests) share one session
 VISITOR_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -139,17 +139,24 @@ class Sessions:
             return session
 
     def replace(self, visitor: str, make) -> TradingSession:
-        """Stop the visitor's old session, close the least recently used ones past the cap, start a new one."""
+        """Start the visitor's new session, then stop their old one and close others past the cap.
+
+        make() runs first, so a request it rejects (ValueError) leaves every session as it was. Finished
+        sessions are closed before running ones, the least recently polled first.
+        """
         with self._lock:
+            session = make()
             old = self._by_visitor.pop(visitor, None)
             if old is not None:
                 old.stop()
             while len(self._by_visitor) >= self.limit:
-                _visitor, evicted = self._by_visitor.popitem(last=False)
-                evicted.stop()
-            session = make()
+                self._by_visitor.pop(self._eviction_candidate()).stop()
             self._by_visitor[visitor] = session
             return session
+
+    def _eviction_candidate(self) -> str:
+        done = [v for v, s in self._by_visitor.items() if s.status not in ("starting", "running")]
+        return done[0] if done else next(iter(self._by_visitor))
 
     def stop_all(self) -> None:
         with self._lock:
@@ -244,8 +251,9 @@ class StartRequest(BaseModel):
     speed: float = Field(20.0, gt=0, le=500)
     initial_cash: float = Field(1000.0, gt=0, le=1e9)
     risk_profile: Literal["aggressive", "neutral", "conservative"] = "neutral"
-    analysts: list[Literal["trend", "momentum", "volatility", "volume", "sentiment", "quant", "news"]] = Field(
-        default_factory=lambda: list(DEFAULT_CONFIG["analysts"]), min_length=1
+    # None = the team selected for this candle size (what the page ticks by default)
+    analysts: list[Literal["trend", "momentum", "volatility", "volume", "sentiment", "quant", "news"]] | None = Field(
+        None, min_length=1
     )
     max_debate_rounds: int = Field(2, ge=1, le=4)
     max_risk_rounds: int = Field(1, ge=1, le=3)
@@ -253,13 +261,15 @@ class StartRequest(BaseModel):
 
 @app.get("/api/agents/config")
 def agents_config() -> JSONResponse:
-    scorer, scores = best_available()  # what a trading session's news analyst reads
+    teams = default_teams(REPLAY_INTERVALS + LIVE_INTERVALS)
     last_candle = pd.Timestamp(update.read_status().last_candle or config.CUTOFF_DATE)
+    scorers = {iv: team["news_scorer"] or best_available()[0] for iv, team in teams.items()}
+    status = {s: news_status(news_scores(s), s, last_candle) for s in set(scorers.values())}
     return ok(
         {
-            "news": news_status(scores, scorer, last_candle),
+            "news": {iv: status[s] for iv, s in scorers.items()},  # what each candle size's news analyst reads
             "defaults": DEFAULT_CONFIG,
-            "default_teams": default_teams(REPLAY_INTERVALS + LIVE_INTERVALS),
+            "default_teams": teams,
             "interval_presets": INTERVAL_PRESETS,
             "replay_intervals": REPLAY_INTERVALS,
             "live_intervals": LIVE_INTERVALS,
@@ -272,16 +282,24 @@ def agents_config() -> JSONResponse:
 def start_session(req: StartRequest, x_visitor: str | None = Header(default=None)) -> JSONResponse:
     if not _data_ready.wait(DATA_READY_TIMEOUT):
         raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
+    team = default_teams([req.interval])[req.interval]
     cfg = {
         "initial_cash": req.initial_cash,
         "risk_profile": req.risk_profile,
-        "analysts": list(req.analysts),
+        "analysts": list(req.analysts or team["analysts"]),
         "max_debate_rounds": req.max_debate_rounds,
         "max_risk_rounds": req.max_risk_rounds,
     }
 
     def make() -> TradingSession:
-        return TradingSession(mode=req.mode, interval=req.interval, period=req.period, speed=req.speed, cfg=cfg).start()
+        return TradingSession(
+            mode=req.mode,
+            interval=req.interval,
+            period=req.period,
+            speed=req.speed,
+            cfg=cfg,
+            news_scorer=team["news_scorer"],
+        ).start()
 
     try:
         session = _sessions.replace(visitor_id(x_visitor), make)

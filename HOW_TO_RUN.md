@@ -258,12 +258,13 @@ What happens on Render:
   visitor ticks it under **More settings** and starts a 1-hour session (about 10 seconds the first time).
   If LightGBM cannot load on the server (it needs the OpenMP runtime, `libgomp`), the app runs anyway and
   the session notes say "quant analyst off: LightGBM could not be loaded on this server".
-- **Each visitor has their own trading session** (one per browser tab): one visitor's **Start** or **Stop** never
-  touches another's. At most `BTC_MAX_SESSIONS` (3) run at once; past that, the one polled least recently is
-  closed, and its visitor sees an idle Trading tab.
-- **Memory**: about 300 MB idle. Three visitors replaying the longest period at once with the default teams
-  peaked at about 350 MB; with the quant analyst ticked on 1 hour it peaked at about 480 MB, close to the
-  512 MB limit.
+- **Each visitor has their own trading session** (one per browser tab; a duplicated tab shares its original's):
+  one visitor's **Start** or **Stop** never touches another's. At most `BTC_MAX_SESSIONS` (3) are kept; past
+  that, a finished one is closed first, else the one polled least recently, and its tab says so.
+- **Memory**: about 300 MB idle; three visitors replaying the longest period at once with the default teams
+  peak at about 350 MB. Sessions prepare their data one at a time, so starts never stack up. The one costly
+  case is the quant analyst's first training (a visitor ticks it on 1 hour): about 450 MB in a Linux container
+  and about 510 MB on macOS, close to the 512 MB limit. The model is then cached until the next restart.
 
 Do this only after you agree to make the dashboard public.
 

@@ -88,7 +88,7 @@ def test_dashboard_api_smoke():
         assert ov["evaluation"]["verdict"] and ov["built_at"]
         assert set(ov["news"]) == {t["news_scorer"] for t in ov["teams"].values() if t["news_scorer"]}
         assert {row["team"] for row in ov["backtests"]} == {ov["teams"][iv]["team"] for iv in ov["teams"]}
-        assert "stale" in client.get("/api/agents/config").json()["news"]
+        assert client.get("/api/agents/config").json()["news"]["4h"]["scorer"] == "lexicon"  # the 4h team's scorer
         assert client.get(f"/figures/{ov['figures'][0]['file']}").status_code == 200
         assert "last_candle" in client.get("/api/data/status").json()
 
@@ -153,7 +153,7 @@ def test_a_read_only_server_refuses_to_sync(monkeypatch):
 
 class _FakeSession:
     def __init__(self, name: str) -> None:
-        self.name, self.stopped = name, False
+        self.name, self.stopped, self.status = name, False, "running"
 
     def stop(self) -> None:
         self.stopped = True
@@ -197,4 +197,56 @@ def test_a_new_session_starts_with_the_selected_team_and_no_quant_model():
     for iv, name in load_selection()["team"].items():
         assert teams[iv]["team"] == name and teams[iv]["selected"]
         assert "quant" not in teams[iv]["analysts"]  # so the default demo never trains the LightGBM model
-    assert teams["1m"] == {**teams["1m"], "team": "core", "selected": False}
+    assert teams["1m"] == {**teams["1m"], "team": "core", "selected": False, "news_scorer": None}
+
+
+def test_a_rejected_start_leaves_every_session_running():
+    from dashboard.app import Sessions
+
+    sessions = Sessions(limit=1)
+    running = sessions.replace("visitor-a", lambda: _FakeSession("a"))
+
+    def invalid():
+        raise ValueError("replay interval must be one of ['1h', '4h', '1D']")
+
+    with pytest.raises(ValueError):
+        sessions.replace("visitor-b", invalid)
+    with pytest.raises(ValueError):
+        sessions.replace("visitor-a", invalid)
+    assert sessions.get("visitor-a") is running and not running.stopped
+
+
+def test_finished_sessions_close_before_running_ones():
+    from dashboard.app import Sessions
+
+    sessions = Sessions(limit=2)
+    running = sessions.replace("visitor-a", lambda: _FakeSession("a"))
+    running.status = "running"
+    done = sessions.replace("visitor-b", lambda: _FakeSession("b"))
+    done.status = "finished"
+    sessions.get("visitor-b")  # b polled more recently, but it is finished
+    sessions.replace("visitor-c", lambda: _FakeSession("c"))
+    assert sessions.get("visitor-b") is None and sessions.get("visitor-a") is running
+
+
+def test_the_4h_team_reads_the_word_list_scores_with_the_forward_days():
+    """The selected 4h team was evaluated on lexicon scores: a session must not swap in the LLM ones."""
+    from dashboard.results import default_teams
+    from src.agents.session import news_scores
+
+    assert default_teams(["4h"])["4h"]["news_scorer"] == "lexicon"
+    lexicon = news_scores("lexicon")
+    assert pd.to_datetime(lexicon["day"]).max() >= pd.Timestamp("2026-11-01", tz="UTC")  # covers the "new" replay
+
+
+def test_a_session_stopped_while_waiting_to_prepare_loads_nothing(monkeypatch):
+    """Sessions prepare one at a time (the memory peak); one replaced while it waits must not prepare at all."""
+    from src.agents import session
+
+    prepared = []
+    monkeypatch.setattr(session.TradingSession, "_prepare_replay", lambda self: prepared.append(self))
+    with session._PREPARE_LOCK:  # another session is preparing
+        waiting = session.TradingSession(mode="replay", interval="4h", period="new").start()
+        waiting.stop()
+    waiting.join(timeout=10)
+    assert prepared == [] and waiting.snapshot()["status"] == "stopped"

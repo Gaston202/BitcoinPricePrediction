@@ -231,7 +231,11 @@ async function poll() {
   inFlight = true;
   try {
     const st = await getJSON("/api/session/state?since=" + T.next);
-    if (st.status === "idle") return;
+    if (st.status === "idle") {  /* no session for this tab: never started, or closed to make room for another visitor */
+      stopPolling();
+      if (T.next > 0) setStatus({ status: "idle", message: "This session was closed to make room for another visitor. Start a new one." });
+      return;
+    }
     if (T.next === 0 && st.history && st.history.length) setHistory(st.history);
     addRecords(st.records || []);
     T.next = st.next_index ?? T.next;
@@ -257,8 +261,8 @@ function syncControls() {
   if (team && iv !== lastTeamInterval) {  /* a new candle size starts from its team; ticks made since are kept */
     $$("#analystChecks input").forEach((el) => { el.checked = team.analysts.includes(el.value); });
     lastTeamInterval = iv;
-    renderNewsNote();
   }
+  renderNewsNote();
   $("#presetHint").textContent = [
     team ? (team.selected ? `Ticked: the team selected for this candle size (${team.label}).` : `Ticked: ${team.label} (no team was selected for this candle size).`) : "",
     ["1m", "5m", "15m", "1h"].includes(iv) ? "Short candles flip often: in the backtests, 1-hour candles lost to fees." : "",
@@ -271,7 +275,7 @@ let sessionNews = null;
 let defaultTeams = {}, lastTeamInterval = null;  /* interval -> {team, label, analysts, selected}, from the API */
 function renderNewsNote() {
   const on = !!$('#analystChecks input[value="news"]:checked');
-  const n = sessionNews, el = $("#newsNote");
+  const n = sessionNews && sessionNews[$("#interval").value], el = $("#newsNote");
   el.hidden = !on || !n;
   if (!n) return;
   el.innerHTML = !n.last_day ? `<span class="stale">No news scores cached:</span> the news analyst abstains on every candle.`
@@ -324,7 +328,10 @@ function initTrading() {
     sessionNews = cfg.news || null;
     defaultTeams = cfg.default_teams || {};
     syncControls();
-  }).catch(() => {});
+  }).catch(() => {  /* no team list: start from every analyst except the quant, whose model is the costly one */
+    $$("#analystChecks input").forEach((el) => { el.checked = el.value !== "quant"; });
+    renderNewsNote();
+  });
   syncControls();
   rebuildTradingCharts(false);
   renderStats({ equity: 1000, vs_bh_pct: 0, exposure: 0, price: null, n_trades: 0, fees_paid: 0, max_drawdown_pct: 0 });

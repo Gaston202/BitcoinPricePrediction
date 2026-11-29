@@ -23,9 +23,10 @@ from src.agents import quant
 from src.agents.config import config_for
 from src.agents.graph import TradingAgentsGraph
 from src.agents.market_data import WARMUP_BARS, attach_news, attach_sentiment, compute_indicators
-from src.agents.news_sentiment import best_available
+from src.agents.news_sentiment import best_available, load_sentiment
 from src.data import binance as binance_mod
 from src.data import update
+from src.evaluation import forward_test
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,20 @@ def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | No
         return f"quant analyst off ({type(exc).__name__})"
 
 
+def news_scores(scorer: str) -> pd.DataFrame:
+    """Frozen daily news scores, plus the forward-test days when that scorer has them (the lexicon)."""
+    frozen = load_sentiment(scorer)
+    if scorer != forward_test.NEWS_SCORER or not forward_test.SENTIMENT_FILE.exists():
+        return frozen
+    forward = pd.read_parquet(forward_test.SENTIMENT_FILE)
+    return pd.concat([frozen, forward], ignore_index=True).drop_duplicates("day", keep="last")
+
+
+# Sessions prepare their data one at a time: preparing (indicators over the full history, the quant features) is
+# each session's memory peak, and a 512 MB host can't hold several at once.
+_PREPARE_LOCK = threading.Lock()
+
+
 class TradingSession:
     def __init__(
         self,
@@ -100,7 +115,10 @@ class TradingSession:
         cfg: dict | None = None,
         poll_seconds: float = 3.0,
         market=binance_mod,
+        news_scorer: str | None = None,
     ) -> None:
+        """news_scorer: whose daily news scores the news analyst reads (the selected team's); None = the best
+        cached ones."""
         if mode not in ("replay", "live"):
             raise ValueError("mode must be 'replay' or 'live'")
         allowed = REPLAY_INTERVALS if mode == "replay" else LIVE_INTERVALS
@@ -119,6 +137,7 @@ class TradingSession:
         self.records: list[dict] = []
         self.states: OrderedDict[int, dict] = OrderedDict()
         self.notes: list[str] = []
+        self.news_scorer = news_scorer
         self._news: tuple[str, pd.DataFrame] | None = None
         self.started_at = pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")
         self._lock = threading.Lock()
@@ -205,7 +224,8 @@ class TradingSession:
         if "news" not in self.graph.cfg["analysts"]:
             return ind
         if self._news is None:  # the cache is a frozen file: read it once per session
-            self._news = best_available()
+            scorer = self.news_scorer or best_available()[0]
+            self._news = scorer, news_scores(scorer)
         name, table = self._news
         note = (
             f"News analyst uses the {name} news scores (up to {pd.to_datetime(table['day']).max():%Y-%m-%d})."
@@ -218,6 +238,14 @@ class TradingSession:
 
     # ------------------------------------------------------------------ replay
     def _run_replay(self) -> None:
+        with _PREPARE_LOCK:
+            if self._stop.is_set():  # replaced or closed while it waited: never load anything
+                return
+            seg = self._prepare_replay()
+        self._play(seg)
+
+    def _prepare_replay(self) -> pd.DataFrame:
+        """Candles, indicators, news and quant probabilities for the replay period (the memory-heavy part)."""
         bars = update.load_latest(self.interval).dropna(subset=["close"])
         start = period_start(self.period, bars.index)
         if self.period == "new" and (bars.index >= start).sum() < 2:
@@ -240,6 +268,9 @@ class TradingSession:
             seg = seg.iloc[WARMUP_BARS - before :]
         if seg.empty:
             raise ValueError("no candles in the selected period")
+        return seg
+
+    def _play(self, seg: pd.DataFrame) -> None:
         self.total_steps = len(seg)
         self.status = "running"
         self.message = (
