@@ -32,13 +32,20 @@ from src.modeling.walk_forward import WINDOWS as MODEL_WINDOWS
 
 DEVELOPMENT = (pd.Timestamp("2023-01-01", tz="UTC"), pd.Timestamp("2025-06-30 23:59", tz="UTC"))
 
+_LAST_CANDLE = pd.Timedelta("23h59min")  # window ends are dates: include that whole day
+
+
+def _window(name: str, note: str) -> tuple[pd.Timestamp, pd.Timestamp, str]:
+    start, end = MODEL_WINDOWS[name]
+    return start, end + _LAST_CANDLE, note
+
+
 # name -> (start, end, how it relates to the development period)
 WINDOWS: dict[str, tuple[pd.Timestamp, pd.Timestamp, str]] = {
-    "2022_bear": (*MODEL_WINDOWS["2022_bear"], "out-of-sample"),
-    "2023_bull": (*MODEL_WINDOWS["2023_bull"], "in-sample (development)"),
-    "2025_range": (*MODEL_WINDOWS["2025_range"], "half in development"),
-    "test": (MODEL_WINDOWS["original"][0], MODEL_WINDOWS["original"][1] + pd.Timedelta("23h59min"),
-             "out-of-sample (test)"),
+    "2022_bear": _window("2022_bear", "out-of-sample"),
+    "2023_bull": _window("2023_bull", "in-sample (development)"),
+    "2025_range": _window("2025_range", "half in development"),
+    "test": _window("original", "out-of-sample (test)"),
 }
 INTERVALS = ("1h", "4h", "1D")
 
@@ -95,7 +102,7 @@ def with_quant(ind: pd.DataFrame, hourly: pd.DataFrame, start: pd.Timestamp) -> 
     """Add the LightGBM's P(up) to a 1h table, trained only on candles before `start`."""
     from src.agents.session import add_quant
     out = ind.copy()
-    add_quant(out, start, hourly)
+    add_quant(out, start, hourly, strict=True)
     return out
 
 

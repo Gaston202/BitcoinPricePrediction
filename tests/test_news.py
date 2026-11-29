@@ -71,6 +71,22 @@ def test_download_retries_after_a_throttled_answer(tmp_path, monkeypatch):
     assert news.download("2024-03-01", "2024-03-01", "gdelt", fetch=flaky, gap=0) == 1
 
 
+def test_download_skips_a_day_that_keeps_failing(tmp_path, monkeypatch):
+    monkeypatch.setattr(news, "NEWS_DIR", tmp_path)
+    monkeypatch.setattr(news.time, "sleep", lambda s: None)
+    calls = []
+
+    def broken(day, session):
+        calls.append(day)
+        if day == DAY:
+            raise news.NewsError("404")
+        return []
+
+    assert news.download("2024-03-04", "2024-03-06", "gdelt", fetch=broken, gap=0) == 2
+    assert not (tmp_path / "gdelt" / "2024-03-05.json").exists()       # retried by the next run
+    assert calls.count(DAY) == news.MAX_RETRIES * news.BLOCKED_ROUNDS
+
+
 # --------------------------------------------------------------------------- scoring
 def test_lexicon_scores_direction_and_negation():
     assert ns.lexicon_headline_score("Bitcoin surges to record high") > 0.5
@@ -178,6 +194,19 @@ def test_score_all_resumes_and_stops_cleanly_on_quota(tmp_path):
     assert len(out) == 5 and out["day"].is_unique            # resumed, nothing scored twice
 
 
+def test_score_all_retries_days_the_model_left_unrated(tmp_path):
+    days = pd.date_range("2024-03-01", periods=3, freq="1D", tz="UTC")
+    heads = pd.DataFrame({"day": days, "rank": 0, "title": ["Bitcoin rallies"] * 3})
+    session = FakeSession([_llm_answer(2)])                  # day 3 missing from the answer
+    scorer = ns.LLMScorer(api_key="k", session=session, pause=0)
+    path = tmp_path / "s.parquet"
+    out = ns.score_all(heads, scorer, batch_days=3, path=path)
+    assert ns.is_unrated(out).sum() == 1
+    session.responses = [_llm_answer(1)]
+    out = ns.score_all(heads, scorer, batch_days=3, path=path)
+    assert len(out) == 3 and out["day"].is_unique and not ns.is_unrated(out).any()
+
+
 # --------------------------------------------------------------------------- join + analyst
 def _sentiment(scores):
     days = pd.date_range("2024-03-01", periods=len(scores), freq="1D", tz="UTC")
@@ -271,3 +300,34 @@ def test_scorer_agreement():
     other = sent.assign(score=sent["score"] * 0.5)
     res = na.scorer_agreement(sent, other)
     assert res["spearman_rho"] == pytest.approx(1.0) and res["sign_agreement"] == 1.0
+
+
+def test_news_confidence_and_reason_describe_the_same_3_days_as_the_score():
+    sent = _sentiment([0.6, 0.0])
+    sent.loc[0, "reason"], sent.loc[0, "confidence"] = "ETF approved", 0.8
+    sent.loc[1, "reason"], sent.loc[1, "confidence"] = "not rated by the model", 0.0
+    idx = pd.date_range("2024-03-01", "2024-03-06", freq="1D", tz="UTC")
+    out = attach_news(pd.DataFrame({"close": 1.0}, index=idx), sent)
+    row = out.loc["2024-03-03"]                              # latest day unrated, day 1 still in window
+    assert row["news_score_3d"] == pytest.approx(0.6)
+    assert row["news_confidence_3d"] == pytest.approx(0.8)
+    assert row["news_reason_3d"] == "ETF approved"
+    rep = news_analyst(row.to_dict())
+    assert rep.confidence == pytest.approx(0.8) and "ETF approved" in rep.evidence[0].text
+
+
+def test_granger_lags_are_calendar_days_even_with_missing_news_days():
+    sent, close = _synthetic(True)
+    sent = sent[np.arange(len(sent)) % 3 != 1]     # every third day has no score
+    g = na.granger(na.align(sent, close)).set_index(["direction", "lag_days"])
+    # The effect is a 1-day lag: with row-position lags the gaps would blur it.
+    assert g.loc[("score -> same_ret", 1), "p_value"] < 0.001
+    assert g.loc[("score -> same_ret", 1), "rows"] < len(sent)
+
+
+def test_event_study_block_bootstrap_is_wider_than_iid_for_overlapping_returns():
+    rng = np.random.default_rng(0)
+    x = pd.Series(rng.normal(0, 1, 400)).rolling(5).sum().dropna().to_numpy()   # overlapping sums
+    block = na._block_bootstrap_means(x, 5, np.random.default_rng(1))
+    iid = np.random.default_rng(1).choice(x, size=(na.N_BOOT, len(x))).mean(axis=1)
+    assert block.std() > 1.5 * iid.std()

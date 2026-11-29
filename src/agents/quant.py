@@ -8,6 +8,7 @@ candles strictly before `cutoff`, so a replay never sees its own future.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -79,8 +80,16 @@ def train(hourly: pd.DataFrame, cutoff: pd.Timestamp, features: pd.DataFrame | N
 
 
 def get_model(hourly: pd.DataFrame, cutoff: pd.Timestamp, features: pd.DataFrame | None = None) -> QuantModel:
-    """Train once per cutoff day and cache in memory and in models/ (gitignored)."""
-    key = cutoff.floor("D").strftime("%Y%m%d")
+    """Train once per cutoff day and cache in memory and in models/ (gitignored).
+
+    The key also hashes selected_model.json and the candles before the cutoff, so a changed
+    model choice or different price data (live updates vs frozen snapshot) never reuses a model.
+    """
+    day = cutoff.floor("D")
+    h = hashlib.sha256(CHOICE_PATH.read_bytes())
+    before = hourly["close"][hourly.index < day]
+    h.update(pd.util.hash_pandas_object(before, index=True).to_numpy().tobytes())
+    key = f"{day:%Y%m%d}_{h.hexdigest()[:12]}"
     with _lock:
         if key in _cache:
             return _cache[key]
@@ -92,8 +101,8 @@ def get_model(hourly: pd.DataFrame, cutoff: pd.Timestamp, features: pd.DataFrame
             except Exception:
                 model = None
         if model is None:
-            logger.info("Training the quant analyst's LightGBM on candles before %s", cutoff.floor("D"))
-            model = train(hourly, cutoff.floor("D"), features)
+            logger.info("Training the quant analyst's LightGBM on candles before %s", day)
+            model = train(hourly, day, features)
             MODELS_DIR.mkdir(parents=True, exist_ok=True)
             joblib.dump(model, path)
         _cache[key] = model

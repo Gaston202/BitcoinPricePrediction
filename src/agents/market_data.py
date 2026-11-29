@@ -78,10 +78,13 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
 
     The headlines of day D are complete only at the end of D, so the score of D becomes
     usable at D+1 00:00 UTC. A candle opening at t gets the latest score usable at t.
-    Adds news_score, news_score_3d (3-day average), news_confidence, news_count, news_reason.
+    Adds news_score, news_score_3d (3-day average), news_confidence, news_count, news_reason
+    (all of the latest day) and news_confidence_3d / news_reason_3d, which describe the same
+    3-day window as news_score_3d (mean confidence and latest reason of its informative days).
     """
     out = ind.copy()
-    cols = ["news_score", "news_score_3d", "news_confidence", "news_count", "news_reason"]
+    cols = ["news_score", "news_score_3d", "news_confidence", "news_count", "news_reason",
+            "news_confidence_3d", "news_reason_3d"]
     if sentiment is None or len(sentiment) == 0:
         for c in cols:
             out[c] = np.nan
@@ -90,7 +93,13 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
     daily["day"] = pd.to_datetime(daily["day"], utc=True)
     daily = daily.sort_values("day").drop_duplicates("day", keep="last").set_index("day")
     # A day without any scored headline (confidence 0) carries no information.
-    score = daily["score"].where(daily["confidence"] > 0)
+    informative = daily["confidence"] > 0
+    score = daily["score"].where(informative)
+    window = pd.Timedelta(f"{NEWS_SMOOTHING_DAYS}D")
+    # Latest informative reason, kept only while its day is still inside the 3-day window.
+    last_day = pd.Series(daily.index, index=daily.index).where(informative).ffill()
+    reason_3d = daily["reason"].where(informative).ffill()
+    reason_3d[(daily.index.to_series() - last_day) >= window] = np.nan
     table = pd.DataFrame({
         "news_score": score,
         # Calendar window: days without headlines have no row, so a 3-row window could span a week.
@@ -98,6 +107,9 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
         "news_confidence": daily["confidence"],
         "news_count": daily["n_headlines"].astype(float),
         "news_reason": daily["reason"],
+        "news_confidence_3d": daily["confidence"].where(informative)
+                              .rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
+        "news_reason_3d": reason_3d,
     })
     table.index = table.index + pd.Timedelta("1D")  # usable from the next midnight
     # As-of join: each candle takes the latest table row as it is. Unlike ffill() on the union,

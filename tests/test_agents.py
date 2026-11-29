@@ -10,7 +10,11 @@ from src.agents.market_data import compute_indicators
 from src.agents.memory import DecisionMemory
 from src.agents.researchers import rate, run_debate
 from src.agents.state import RATINGS, AnalystReport, Evidence
-from src.features.engineering import _build_features_reference, build_features, feature_matrix
+from src.features.engineering import (ATR_WINDOW, FLAT_THRESHOLD, LABEL_HORIZON, average_true_range,
+                                      build_features, calendar_features, feature_matrix,
+                                      interaction_features, lagged_returns, momentum, rolling_volatility,
+                                      trend_features, volume_features)
+from src.features.returns import direction_label, forward_log_return, log_returns
 
 
 def _bars(n=400, drift=0.0, seed=0, freq="4h"):
@@ -172,6 +176,31 @@ def test_backtest_has_no_lookahead():
     _, b = run_backtest(compute_indicators(alt).iloc[220:])
     cut = a.index[-21]
     pd.testing.assert_series_equal(a.loc[:cut, "action"], b.loc[:cut, "action"])
+
+
+def _build_features_reference(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
+                              flat_threshold: float = FLAT_THRESHOLD) -> pd.DataFrame:
+    """The original single-function build_features, kept here (not in src/) to prove the
+    feature_matrix() refactor changed nothing."""
+    close = df["close"]
+    ret_1 = log_returns(close)
+    vol = rolling_volatility(ret_1)
+    features = pd.concat([
+        lagged_returns(close),
+        momentum(close),
+        vol,
+        pd.DataFrame({
+            f"atr_{ATR_WINDOW}": average_true_range(df) / close,
+            "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
+        }),
+        trend_features(close),
+        volume_features(df),
+        calendar_features(df.index),
+    ], axis=1)
+    features = pd.concat([features, interaction_features(features)], axis=1)
+    fwd = forward_log_return(close, horizon)
+    features["label"] = direction_label(fwd, flat_threshold)
+    return features.replace([np.inf, -np.inf], np.nan).dropna()
 
 
 def test_feature_matrix_refactor_keeps_build_features_identical():

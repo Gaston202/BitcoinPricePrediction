@@ -270,12 +270,22 @@ def best_available() -> tuple[str, pd.DataFrame]:
     return "none", load_sentiment("lexicon")
 
 
+UNRATED_REASONS = ("not rated by the model", "unreadable model answer")
+
+
+def is_unrated(table: pd.DataFrame) -> pd.Series:
+    """Rows the LLM never actually rated (left out of its answer, or unreadable)."""
+    return (table["confidence"] <= 0) & table["reason"].isin(UNRATED_REASONS)
+
+
 def score_all(headlines: pd.DataFrame, scorer, batch_days: int = DAYS_PER_REQUEST,
               path: Path | None = None) -> pd.DataFrame:
     """Score every day not yet cached, saving after each batch so the run can be resumed."""
     path = path or cache_path(scorer.name)
     done = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=SENTIMENT_COLUMNS)
-    seen = set(pd.to_datetime(done["day"], utc=True)) if len(done) else set()
+    # Unrated rows stay in the file (so the day reads as "no information", not as the day
+    # before), but are not counted as done: every run tries them again.
+    seen = set(pd.to_datetime(done.loc[~is_unrated(done), "day"], utc=True)) if len(done) else set()
     todo = {d: t for d, t in daily_headlines(headlines).items() if d not in seen}
     items = list(todo.items())
     logger.info("%s: %d days cached, %d to score", scorer.name, len(seen), len(items))
@@ -287,6 +297,8 @@ def score_all(headlines: pd.DataFrame, scorer, batch_days: int = DAYS_PER_REQUES
             logger.warning("Free-tier daily limit reached after %d days; run again later to continue.", i)
             break
         new = pd.DataFrame(rows).assign(scorer=getattr(scorer, "model", scorer.name))
+        if len(done):  # a retried day replaces its old unrated row
+            done = done[~pd.to_datetime(done["day"], utc=True).isin(pd.to_datetime(new["day"], utc=True))]
         done = pd.concat([done, new[SENTIMENT_COLUMNS]], ignore_index=True) if len(done) else new[SENTIMENT_COLUMNS]
         path.parent.mkdir(parents=True, exist_ok=True)
         done.to_parquet(path, index=False)

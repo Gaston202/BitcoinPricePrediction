@@ -15,8 +15,8 @@ from src.agents.graph import run_backtest
 from src.agents.market_data import attach_sentiment, compute_indicators
 from src.agents.session import period_start, sentiment_series
 from src.data import update
-
-PERIODS_PER_YEAR = {"1h": 8760, "4h": 2190, "1D": 365}
+from src.evaluation import portfolio
+from src.evaluation.baselines import periods_per_year
 
 FIGURE_CAPTIONS = {
     "02_gaps": "Missing hourly candles in the raw snapshot and how the gap policy fills them.",
@@ -45,11 +45,9 @@ def _series(s: pd.Series, digits: int = 2) -> list[dict]:
     return [{"t": t.isoformat(), "v": round(float(v), digits)} for t, v in s.dropna().items()]
 
 
-def _sharpe(equity: pd.Series, interval: str) -> float | None:
-    r = equity.pct_change().dropna()
-    if len(r) < 2 or r.std() == 0:
-        return None
-    return float(r.mean() / r.std() * np.sqrt(PERIODS_PER_YEAR[interval]))
+def _sharpe(equity: pd.Series, interval: str, initial_cash: float) -> float:
+    """The evaluation's Sharpe (portfolio.sharpe), so the dashboard matches metrics.csv."""
+    return portfolio.sharpe(portfolio.bar_returns(equity, initial_cash).to_numpy(), periods_per_year(interval))
 
 
 def backtest_row(ind: pd.DataFrame, interval: str, start: pd.Timestamp, label: str) -> tuple[dict, pd.DataFrame, Any]:
@@ -59,7 +57,8 @@ def backtest_row(ind: pd.DataFrame, interval: str, start: pd.Timestamp, label: s
     s = graph.summary()
     return ({"period": label, "interval": interval, "from": seg.index.min().isoformat(), "to": seg.index.max().isoformat(),
              "candles": len(seg), "agent_pct": s["pnl_pct"], "bh_pct": s["bh_pnl_pct"],
-             "agent_sharpe": _sharpe(df["equity"], interval), "bh_sharpe": _sharpe(df["bh_equity"], interval),
+             "agent_sharpe": _sharpe(df["equity"], interval, graph.cfg["initial_cash"]),
+             "bh_sharpe": _sharpe(df["bh_equity"], interval, graph.cfg["initial_cash"]),
              "trades": s["n_trades"], "fees": s["fees_paid"], "max_dd_pct": s["max_drawdown_pct"],
              "rating_accuracy": s["rating_accuracy"]}, df, graph)
 

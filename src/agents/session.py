@@ -58,8 +58,13 @@ def sentiment_series(live_ratio: bool = False, market=binance_mod) -> dict:
     return out
 
 
-def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | None = None) -> str:
-    """Fill ind['p_up'] with the LightGBM probabilities (1h candles only). Returns a status note."""
+def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | None = None,
+              strict: bool = False) -> str:
+    """Fill ind['p_up'] with the LightGBM probabilities (1h candles only). Returns a status note.
+
+    The dashboard runs without the quant analyst when training fails; with strict=True
+    (the reproducible evaluation) the error is raised instead.
+    """
     try:
         hourly = update.load_latest("1h") if hourly is None else hourly
         feats = quant.hourly_features(hourly)
@@ -67,6 +72,8 @@ def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | No
         ind["p_up"] = model.p_up(feats).reindex(ind.index)
         return f"quant model trained on {model.n_train:,} candles before {model.cutoff:%Y-%m-%d}"
     except Exception as exc:
+        if strict:
+            raise
         logger.warning("Quant analyst unavailable: %s", exc)
         ind["p_up"] = float("nan")
         return f"quant analyst off ({type(exc).__name__})"

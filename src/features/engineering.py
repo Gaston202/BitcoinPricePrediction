@@ -134,8 +134,8 @@ def interaction_features(features: pd.DataFrame) -> pd.DataFrame:
 def feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
     """Every candidate feature, no label, one row per candle, NaN/inf kept as NaN.
 
-    Used by the live trading agent, where the newest candle has no label yet;
-    build_features() is exactly this plus the label and the NaN drop.
+    For candles that have no label yet (the newest ones); build_features() is exactly
+    this plus the label and the NaN drop.
     """
     close = df["close"]
     ret_1 = log_returns(close)
@@ -168,31 +168,6 @@ def build_features(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
     fwd = forward_log_return(df["close"], horizon)
     features["label"] = direction_label(fwd, flat_threshold)
     return features.dropna()
-
-
-def _build_features_reference(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
-                              flat_threshold: float = FLAT_THRESHOLD) -> pd.DataFrame:
-    """Original single-function implementation, kept only so tests can prove
-    build_features() is unchanged by the feature_matrix() refactor."""
-    close = df["close"]
-    ret_1 = log_returns(close)
-    vol = rolling_volatility(ret_1)
-    features = pd.concat([
-        lagged_returns(close),
-        momentum(close),
-        vol,
-        pd.DataFrame({
-            f"atr_{ATR_WINDOW}": average_true_range(df) / close,
-            "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
-        }),
-        trend_features(close),
-        volume_features(df),
-        calendar_features(df.index),
-    ], axis=1)
-    features = pd.concat([features, interaction_features(features)], axis=1)
-    fwd = forward_log_return(close, horizon)
-    features["label"] = direction_label(fwd, flat_threshold)
-    return features.replace([np.inf, -np.inf], np.nan).dropna()
 
 
 def chronological_split(

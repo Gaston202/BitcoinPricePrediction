@@ -43,6 +43,7 @@ COLUMNS = ["day", "source", "rank", "seen_at", "title", "domain", "url"]
 TIMEOUT = 60
 MAX_RETRIES = 4
 BLOCKED_PAUSE = 600.0  # after MAX_RETRIES failures in a row: pause, then try the same day again
+BLOCKED_ROUNDS = 3     # pauses per day before the day is skipped (a later run tries it again)
 
 # A headline must name Bitcoin or crypto to count (search APIs also match body text).
 RELEVANT = re.compile(r"\b(?:bitcoins?|btc|crypto|cryptocurrenc\w*)\b", re.IGNORECASE)
@@ -164,7 +165,11 @@ def _fetch_with_retries(fetch: Callable, day: pd.Timestamp, session: requests.Se
 
 def download(start: str, end: str, source: str = "hn", fetch: Callable | None = None,
              gap: float | None = None) -> int:
-    """Fill the per-day cache of one source for [start, end]. Returns the days downloaded."""
+    """Fill the per-day cache of one source for [start, end]. Returns the days downloaded.
+
+    A day that still fails after BLOCKED_ROUNDS pauses (a permanent error, or a block that
+    outlasts them) is skipped without being cached, so the next run tries it again.
+    """
     default_fetch, _, default_gap, retry_wait = SOURCES[source]
     fetch, gap = fetch or default_fetch, default_gap if gap is None else gap
     folder = cache_dir(source)
@@ -173,20 +178,28 @@ def download(start: str, end: str, source: str = "hn", fetch: Callable | None = 
     todo = [d for d in days if not (folder / f"{d:%Y-%m-%d}.json").exists()]
     logger.info("%s: %d of %d days to download", source, len(todo), len(days))
     session = requests.Session()
+    downloaded = 0
     for i, day in enumerate(todo, 1):
-        while True:
+        raw = None
+        for round_ in range(1, BLOCKED_ROUNDS + 1):
             try:
                 raw = _fetch_with_retries(fetch, day, session, retry_wait)
                 break
             except NewsError as exc:  # long throttling block: wait it out, then resume
+                if round_ == BLOCKED_ROUNDS:
+                    logger.warning("%s; skipping %s (run again later to retry it)", exc, f"{day:%Y-%m-%d}")
+                    break
                 logger.warning("%s; pausing %.0f minutes", exc, BLOCKED_PAUSE / 60)
                 time.sleep(BLOCKED_PAUSE)
+        if raw is None:
+            continue
         (folder / f"{day:%Y-%m-%d}.json").write_text(json.dumps(raw))
+        downloaded += 1
         if i % 50 == 0 or i == len(todo):
             logger.info("%s: %d/%d days done (last %s, %d rows)", source, i, len(todo), f"{day:%Y-%m-%d}", len(raw))
         if gap and i < len(todo):
             time.sleep(gap)
-    return len(todo)
+    return downloaded
 
 
 # --------------------------------------------------------------------------- snapshot

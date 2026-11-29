@@ -204,15 +204,20 @@ NEWS_MIN_SCORE = 0.15  # |3-day news score| below this is treated as no news sig
 
 def news_analyst(row: dict) -> AnalystReport:
     """Reads the daily news-sentiment score (3-day average, already lagged one day)."""
-    s, c, n = row.get("news_score_3d", row.get("news_score")), row.get("news_confidence"), row.get("news_count")
-    metrics = {"news_score": s, "news_confidence": c, "news_headlines": n, "news_reason": row.get("news_reason")}
+    # Score, confidence and reason all describe the same 3-day window (older tables: latest day).
+    s = row.get("news_score_3d", row.get("news_score"))
+    c = row.get("news_confidence_3d", row.get("news_confidence"))
+    reason = row.get("news_reason_3d", row.get("news_reason"))
+    reason = reason if isinstance(reason, str) and reason else None
+    n = row.get("news_count")
+    metrics = {"news_score": s, "news_confidence": c, "news_headlines": n, "news_reason": reason}
     if not _ok(s):
         rep = AnalystReport("news", "News analyst (LLM sentiment)", 0.0, 0.0,
                             "No news score for this period - abstains.", [], metrics)
         return rep
     ev = []
     if abs(s) >= NEWS_MIN_SCORE:
-        why = f": {row['news_reason']}" if row.get("news_reason") else ""
+        why = f": {reason}" if reason else ""
         ev.append(Evidence(f"News sentiment {s:+.2f} over the last 3 days{why}", 1 if s > 0 else -1,
                            float(np.clip(abs(s), 0.1, 0.5)), "news_up" if s > 0 else "news_down"))
     rep = _report("news", "News analyst (LLM sentiment)", ev, metrics, 0.5,
