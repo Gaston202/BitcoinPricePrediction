@@ -14,14 +14,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from dashboard.results import evaluation_summary
 from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
-from src.agents.overview import build_overview
+from src.agents.news_sentiment import best_available
+from src.agents.overview import build_overview, news_status
 from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession
 from src.data import binance, update
 
@@ -61,7 +64,7 @@ def _load_overview() -> None:
         return  # a rebuild is already running
     try:
         data = build_overview()
-        _overview = {"status": "ready", **data}
+        _overview = {"status": "ready", **data, "evaluation": evaluation_summary()}
     except Exception as exc:
         logger.exception("Overview failed")
         _overview = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -143,8 +146,11 @@ class StartRequest(BaseModel):
 
 @app.get("/api/agents/config")
 def agents_config() -> JSONResponse:
+    scorer, scores = best_available()  # what a trading session's news analyst reads
+    last_candle = pd.Timestamp(update.read_status().last_candle or config.CUTOFF_DATE)
     return ok(
         {
+            "news": news_status(scores, scorer, last_candle),
             "defaults": DEFAULT_CONFIG,
             "interval_presets": INTERVAL_PRESETS,
             "replay_intervals": REPLAY_INTERVALS,

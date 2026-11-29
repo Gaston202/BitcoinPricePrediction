@@ -84,6 +84,9 @@ def test_dashboard_api_smoke():
         ov = client.get("/api/overview").json()
         assert ov["status"] == "ready", ov
         assert ov["backtests"] and ov["agent_now"]["plan"]["rating"] and len(ov["price"]) > 3000
+        assert ov["evaluation"]["verdict"] and ov["built_at"] and set(ov["news"]) == {"lexicon", "llm"}
+        assert {row["team"] for row in ov["backtests"]} == {ov["teams"][iv]["team"] for iv in ov["teams"]}
+        assert "stale" in client.get("/api/agents/config").json()["news"]
         assert client.get(f"/figures/{ov['figures'][0]['file']}").status_code == 200
         assert "last_candle" in client.get("/api/data/status").json()
 
@@ -100,3 +103,19 @@ def test_dashboard_api_smoke():
         bad = client.post("/api/session/start", json={"mode": "replay", "interval": "1m"})
         assert bad.status_code == 400
         assert client.post("/api/session/start", json={"analysts": []}).status_code == 422
+
+
+def test_market_price_is_a_503_when_binance_is_unreachable(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+    from src.data import binance
+
+    def unreachable():
+        raise binance.MarketDataError("network down")
+
+    monkeypatch.setattr(binance, "fetch_price", unreachable)
+    with TestClient(app) as client:
+        r = client.get("/api/market/price")
+        assert r.status_code == 503 and "network down" in r.text
+        assert client.get("/").status_code == 200  # the page itself still loads

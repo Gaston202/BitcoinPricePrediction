@@ -1,4 +1,9 @@
-"""Everything the dashboard's Overview tab shows, computed from the up-to-date data."""
+"""Everything the dashboard's Overview tab shows, computed from the up-to-date data.
+
+The official verdict comes from the committed result files (dashboard/results.py). This module adds what only
+the live data can show: replays of the selected teams on recent candles, the team's current view, and how fresh
+the price, sentiment and news inputs are.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +17,18 @@ import pandas as pd
 from src import config
 from src.agents.config import config_for
 from src.agents.graph import run_backtest
-from src.agents.market_data import attach_sentiment, compute_indicators
+from src.agents.market_data import attach_news, attach_sentiment, compute_indicators
+from src.agents.news_sentiment import load_sentiment
 from src.agents.session import period_start, sentiment_series
 from src.data import update
-from src.evaluation import portfolio
+from src.evaluation import forward_test, portfolio
+from src.evaluation.agent_backtest import TEAM_NEWS_SCORER, TEAMS
+from src.evaluation.agent_experiments import load_selection
 from src.evaluation.baselines import periods_per_year
+
+OVERVIEW_INTERVALS = ("4h", "1D")  # the candle sizes whose replay is fast enough to rebuild on every sync
+NOW_WARMUP_CANDLES = 500  # the "agents now" view warms up on this many recent 4h candles
+NEWS_STALE_DAYS = 2  # a news score of day D is usable from D+1; more than this behind the data is stale
 
 FIGURE_CAPTIONS = {
     "02_gaps": "Missing hourly candles in the raw snapshot and how the gap policy fills them.",
@@ -56,16 +68,57 @@ def _sharpe(equity: pd.Series, interval: str, initial_cash: float) -> float:
     return portfolio.sharpe(portfolio.bar_returns(equity, initial_cash).to_numpy(), periods_per_year(interval))
 
 
-def backtest_row(ind: pd.DataFrame, interval: str, start: pd.Timestamp, label: str) -> tuple[dict, pd.DataFrame, Any]:
+def selected_teams() -> dict[str, str]:
+    """The team chosen on the development period per candle size ("core" if no selection was saved)."""
+    try:
+        return load_selection()["team"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def team_analysts(team: str) -> list[str]:
+    return list(TEAMS.get(team, TEAMS["core"]))
+
+
+def news_scores(scorer: str) -> pd.DataFrame:
+    """Frozen daily news scores, plus the forward-test days when that scorer has them (the lexicon)."""
+    frozen = load_sentiment(scorer)
+    if scorer != forward_test.NEWS_SCORER or not forward_test.SENTIMENT_FILE.exists():
+        return frozen
+    forward = pd.read_parquet(forward_test.SENTIMENT_FILE)
+    return pd.concat([frozen, forward], ignore_index=True).drop_duplicates("day", keep="last")
+
+
+def news_status(scores: pd.DataFrame, scorer: str, last_candle: pd.Timestamp) -> dict:
+    """How far the news analyst's scores lag the price data; the analyst abstains on unscored days."""
+    if scores.empty:
+        return {"scorer": scorer, "last_day": None, "days_behind": None, "stale": True}
+    last_day = pd.to_datetime(scores["day"]).max().tz_localize(None).normalize()
+    behind = int((last_candle.tz_localize(None).normalize() - last_day).days)
+    return {
+        "scorer": scorer,
+        "last_day": last_day.date().isoformat(),
+        "days_behind": behind,
+        "stale": behind > NEWS_STALE_DAYS,
+    }
+
+
+def team_indicators(ind: pd.DataFrame, team: str, scores: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    scorer = TEAM_NEWS_SCORER.get(team)
+    return attach_news(ind, scores[scorer]) if scorer else ind
+
+
+def backtest_row(
+    ind: pd.DataFrame, interval: str, team: str, start: pd.Timestamp, label: str
+) -> tuple[dict, pd.DataFrame, Any]:
     seg = ind.loc[ind.index >= start]
-    graph, df = run_backtest(
-        seg, config_for(interval, analysts=["trend", "momentum", "volatility", "volume", "sentiment"]), interval
-    )
+    graph, df = run_backtest(seg, config_for(interval, analysts=team_analysts(team)), interval)
     s = graph.summary()
     return (
         {
             "period": label,
             "interval": interval,
+            "team": team,
             "from": seg.index.min().isoformat(),
             "to": seg.index.max().isoformat(),
             "candles": len(seg),
@@ -118,39 +171,43 @@ def build_overview() -> dict[str, Any]:
     status = update.read_status()
     hourly = update.load_latest("1h")
     daily = update.load_latest("1D")
-    four = update.load_latest("4h").dropna(subset=["close"])
     close_d = daily["close"]
     log_ret = np.log(close_d / close_d.shift(1))
     sent = sentiment_series()
+    last = hourly.dropna(subset=["close"])
+    teams = {iv: selected_teams().get(iv, "core") for iv in OVERVIEW_INTERVALS}
+    scores = {scorer: news_scores(scorer) for scorer in set(TEAM_NEWS_SCORER.values())}
 
-    ind4 = attach_sentiment(compute_indicators(four), sent["funding"], sent["fear_greed"])
-    ind1d = attach_sentiment(compute_indicators(daily.dropna(subset=["close"])), sent["funding"], sent["fear_greed"])
+    indicators = {}
+    for iv in OVERVIEW_INTERVALS:
+        candles = update.load_latest(iv).dropna(subset=["close"])
+        ind = attach_sentiment(compute_indicators(candles), sent["funding"], sent["fear_greed"])
+        indicators[iv] = team_indicators(ind, teams[iv], scores)
+
+    # Replays on recent data only: the unseen-test-window numbers come from the committed results.
     rows = []
-    main_df = None
-    for interval, ind in (("4h", ind4), ("1D", ind1d)):
-        for label, period in (("Test window (unseen)", "test"), ("Last 90 days", "90d")):
-            row, df, _g = backtest_row(ind, interval, period_start(period, ind.index), label)
-            rows.append(row)
-            if interval == "4h" and period == "test":
-                main_df = df
     new_start = config.CUTOFF_DATE + pd.Timedelta("1h")
-    if (ind4.index >= new_start).sum() >= 6:
-        row, _df, _g = backtest_row(ind4, "4h", new_start, "New data since the snapshot")
+    for iv, ind in indicators.items():
+        row, _df, _g = backtest_row(ind, iv, teams[iv], period_start("90d", ind.index), "Last 90 days")
         rows.append(row)
+        if (ind.index >= new_start).sum() >= 6:
+            row, _df, _g = backtest_row(ind, iv, teams[iv], new_start, "Since the snapshot")
+            rows.append(row)
 
-    # The agent's current view: warm up on the last 500 4h candles, report the final state.
+    # The 4h team's current view: warm up on recent candles, report the final state.
     graph, _ = run_backtest(
-        ind4.iloc[-500:], config_for("4h", analysts=["trend", "momentum", "volatility", "volume", "sentiment"]), "4h"
+        indicators["4h"].iloc[-NOW_WARMUP_CANDLES:], config_for("4h", analysts=team_analysts(teams["4h"])), "4h"
     )
     now_state = graph.last_state.to_dict() if graph.last_state else None
-    last = hourly.dropna(subset=["close"])
     day_ago = last["close"].asof(last.index.max() - pd.Timedelta("24h"))
+    last_candle = last.index.max()
 
     return {
+        "built_at": pd.Timestamp.now(tz="UTC").isoformat(),
         "data": {
             "snapshot_end": config.CUTOFF_DATE.isoformat(),
             "first": hourly.index.min().isoformat(),
-            "last": last.index.max().isoformat(),
+            "last": last_candle.isoformat(),
             "hourly_rows": int(len(hourly)),
             "new_candles": int((hourly.index > config.CUTOFF_DATE).sum()),
             "last_price": float(last["close"].iloc[-1]),
@@ -158,19 +215,16 @@ def build_overview() -> dict[str, Any]:
             "status": status.__dict__,
             "funding_rows": int(len(sent["funding"])),
             "fear_greed_rows": int(len(sent["fear_greed"])),
+            "fear_greed_last": sent["fear_greed"].index.max().isoformat() if len(sent["fear_greed"]) else None,
         },
+        "teams": {iv: {"team": team, "analysts": team_analysts(team)} for iv, team in teams.items()},
+        "news": {scorer: news_status(table, scorer, last_candle) for scorer, table in scores.items()},
         "price": _series(close_d),
         "volatility": _series(log_ret.rolling(30).std() * np.sqrt(365) * 100, 1),
         "fear_greed": _series(sent["fear_greed"], 0),
         "backtests": rows,
-        "main_backtest": {
-            "equity": [{"t": t.isoformat(), "v": round(v, 2)} for t, v in main_df["equity"].items()],
-            "bh": [{"t": t.isoformat(), "v": round(v, 2)} for t, v in main_df["bh_equity"].items()],
-            "exposure": [{"t": t.isoformat(), "v": round(v, 3)} for t, v in main_df["exposure"].items()],
-        }
-        if main_df is not None
-        else None,
         "agent_now": now_state,
+        "agent_now_team": teams["4h"],
         "agent_now_memory": {"hit_rates": graph.memory.hit_rates(), "lessons": graph.memory.lessons},
         "team_model": team_model(),
         "figures": figures(),
