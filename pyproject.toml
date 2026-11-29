@@ -1,0 +1,21 @@
+# Tool configuration only: the project is run from its root, not installed as a package.
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# Notebooks are part of the report: their outputs and layout are reviewed by hand, not reformatted.
+extend-exclude = ["notebooks", "dashboard/static/vendor"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes: unused imports/variables, undefined names
+    "I",   # import order
+    "B",   # bugbear: likely bugs (mutable defaults, loop-variable capture, ...)
+    "UP",  # pyupgrade: modern syntax for the target Python
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import src after small path or fixture setup and use long literal tables.
+"tests/*" = ["E402"]

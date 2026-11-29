@@ -1,0 +1,4 @@
+# Development tools only (the app and the tests run with requirements.txt).
+-r requirements.txt
+ruff==0.17.6
+pre-commit==4.7.0

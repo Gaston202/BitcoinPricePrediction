@@ -40,3 +40,6 @@ data/live/
 
 # Per-day news download cache (merged into data/external/news_headlines.parquet, which is committed)
 data/external/news/
+
+# Linter cache
+.ruff_cache/
