@@ -28,16 +28,42 @@
     <span class="dot" id="dataDot"></span><span id="dataText">Data: checking…</span>
     <button id="syncBtn" class="mini">Sync now</button>
   </div>
+  <button id="sizeToggle" class="ghost" title="Larger text and thicker lines for a projector" aria-pressed="false">Projector</button>
   <button id="themeToggle" class="ghost" title="Toggle light/dark">Light / Dark</button>
 </header>
 
 <main>
   <!-- ============================== OVERVIEW ============================== -->
   <section id="tab-overview" class="tab-panel active">
-    <div id="overviewLoading" class="loading">Loading the latest data and running the agent backtests…</div>
+    <details class="howto" open>
+      <summary>How to read this tab</summary>
+      <ul>
+        <li><b>Business criterion</b>: the agent must beat buy-and-hold's Sharpe ratio on the unseen test window, net of 0.1% fees,
+          whether each trade fills at the decision candle's close or one candle later. The table below is read from the committed
+          result files, the same numbers as <code>docs/13</code>.</li>
+        <li><b>Sharpe ratio</b>: return per unit of risk, annualized. Higher is better; below 0 means the strategy lost money on a risk-adjusted basis.
+          <b>p</b> is the bootstrap p-value of the difference: below 0.05 counts as significant.</li>
+        <li><b>SMA200 filter</b>: a one-line rule that holds BTC only above its 200-candle average. If the agent does not beat it,
+          the agent's extra complexity has not paid off.</li>
+        <li><b>Input freshness</b>: when a tile is marked stale, the analyst that reads it falls back (news: abstains) on the newer candles.</li>
+      </ul>
+    </details>
+    <div id="overviewLoading" class="loading" role="status">Loading the latest data and running the agent replays…</div>
+    <div id="overviewError" class="error-box" role="alert" hidden><p id="overviewErrorText"></p>
+      <button id="overviewRetry" class="primary">Try again</button></div>
     <div id="overviewBody" hidden>
       <div class="kpis" id="overviewKpis"></div>
+      <div class="freshness" id="freshness"></div>
       <div class="callout" id="verdict"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Business criterion on the unseen test window (2025-07-09 → 2026-09-30)</h2>
+          <span class="hint">Selected team per candle size · chosen on 2023-01 → 2025-06 only · source: <code>reports/results/agent/</code></span>
+        </div>
+        <div class="table-wrap"><table class="table" id="verdictTable"></table></div>
+        <p class="foot">Sharpe: same-candle / next-candle fill. Probabilistic Sharpe = chance the true Sharpe is above 0 (0.95 = evidence).</p>
+      </div>
 
       <div class="card">
         <div class="card-head">
@@ -50,25 +76,34 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h2>Agent team vs. buy-and-hold, unseen test window (4h candles)</h2>
-            <div class="legend"><span><i class="sw s1"></i>Agent wallet</span><span><i class="sw s2"></i>Buy-and-hold</span></div>
+            <h2>Wallet on the unseen test window, 4h candles</h2>
+            <div class="legend"><span><i class="sw s1"></i>Agent (selected team)</span><span><i class="sw s2"></i>Buy-and-hold</span><span><i class="sw s5 dashed"></i>SMA200 filter</span></div>
           </div>
           <div class="chart"><canvas id="mainBacktest"></canvas></div>
         </div>
         <div class="card">
           <div class="card-head">
-            <h2>Backtests of the rule-based agents</h2>
-            <span class="hint">$1,000 start · 0.1% fee per trade · default settings</span>
+            <h2>Forward test: the frozen agent on data after the snapshot</h2>
+            <span class="hint" id="forwardHint">Settings frozen in git before the data was downloaded</span>
           </div>
-          <div class="table-wrap"><table class="table" id="backtestTable"></table></div>
-          <p class="foot">Settings were chosen on 2023-01 → 2025-06 only, never on the test window.</p>
+          <div class="table-wrap"><table class="table" id="forwardTable"></table></div>
+          <p class="foot">Two months of a falling market: too short to confirm the verdict. Holding cash beat every strategy.</p>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Replays of the selected teams on recent data</h2>
+          <span class="hint">$1,000 start · 0.1% fee per trade · rebuilt after every data sync</span>
+        </div>
+        <div class="table-wrap"><table class="table" id="backtestTable"></table></div>
+        <p class="foot" id="builtAt"></p>
       </div>
 
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h2>What the agent team thinks right now (4h)</h2>
+            <h2 id="nowTitle">What the agent team thinks right now (4h)</h2>
             <span class="hint" id="nowTime"></span>
           </div>
           <div id="agentNow"></div>
@@ -93,7 +128,7 @@
         </div>
         <div class="card">
           <div class="card-head">
-            <h2>Team's ML model (used by the quant analyst)</h2>
+            <h2>The ML model (quant analyst, 1h agent only)</h2>
             <span class="hint" id="teamModelHint"></span>
           </div>
           <div class="chart short"><canvas id="teamModel"></canvas></div>
@@ -105,8 +140,17 @@
 
   <!-- ============================== TRADING ============================== -->
   <section id="tab-trading" class="tab-panel">
+    <details class="howto" open>
+      <summary>How to read this tab</summary>
+      <ul>
+        <li><b>Replay</b> trades stored Binance candles and works offline: use it for a demo. <b>Live</b> needs Binance and decides each time a candle closes.</li>
+        <li>Each candle runs the pipeline: analysts score the market → bull and bear debate → trader proposes a BTC share → risk team trims it → portfolio manager approves.</li>
+        <li><b>Conviction</b> is bull minus bear strength (−1 to +1); the shaded bands are the rating thresholds. Click any row of the decision log to see that decision's full pipeline.</li>
+        <li>The defaults are not the selected teams: the Overview tab lists the team chosen for each candle size.</li>
+      </ul>
+    </details>
     <div class="banner">Paper trading only - a simulated wallet. No real money is used and no order is ever sent to an exchange.
-      The agents are rules, not an LLM: every decision below can be traced line by line.</div>
+      Every decision is an explicit rule and can be traced line by line. The only LLM use is offline: headline scores computed once and cached.</div>
 
     <div class="card controls">
       <div class="field">
@@ -158,6 +202,7 @@
       <div class="field analysts-field">
         <label>Analyst team</label>
         <div class="checks" id="analystChecks"></div>
+        <p class="foot" id="newsNote" hidden></p>
       </div>
       <div class="actions">
         <button id="startBtn" class="primary">▶ Start agents</button>
@@ -184,7 +229,7 @@
           <span><b class="mk buy">▲</b>Buy</span><span><b class="mk sell">▼</b>Sell</span>
         </div>
       </div>
-      <div class="chart tall"><canvas id="liveChart"></canvas></div>
+      <div class="chart tall"><p class="empty-hint" id="liveEmpty">Press “Start agents” to watch the team trade. Replay works offline.</p><canvas id="liveChart"></canvas></div>
     </div>
 
     <div class="grid-2">
@@ -244,7 +289,14 @@
 
   <!-- ============================== FIGURES ============================== -->
   <section id="tab-figures" class="tab-panel">
-    <p class="muted">Every figure exported by the notebooks into <code>reports/figures/</code>. Click to enlarge.</p>
+    <details class="howto" open>
+      <summary>How to read this tab</summary>
+      <ul>
+        <li>Every figure the notebooks exported into <code>reports/figures/</code>, grouped by CRISP-DM phase. Click one to enlarge; click again to close.</li>
+        <li>They are the figures of the report and the slides, generated by code; none is drawn by hand.</li>
+      </ul>
+    </details>
+    <p class="muted" id="galleryEmpty" hidden>No figures yet: run the notebooks (<code>make notebooks</code>) to export them.</p>
     <div id="gallery"></div>
   </section>
 </main>

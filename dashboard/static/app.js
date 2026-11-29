@@ -7,6 +7,18 @@ const usd = (v, d = 2) => v == null ? "-" : "$" + Number(v).toLocaleString("en-U
 const pct = (v, d = 1) => v == null ? "-" : (v > 0 ? "+" : "") + Number(v).toFixed(d) + "%";
 const share = (v) => v == null ? "-" : (v * 100).toFixed(0) + "%";
 const signed = (v, d = 2) => v == null ? "-" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
+/* One formatter per quantity, so every table and tile prints the same number the same way (as docs/13 does). */
+const fmtSharpe = (v) => signed(v, 2);
+const fmtRet = (frac, d = 1) => frac == null ? "-" : pct(frac * 100, d);   // results files store fractions
+const fmtProb = (v) => v == null ? "-" : Number(v).toFixed(2);
+const fmtP = (v) => v == null ? "-" : v < 0.01 ? Number(v).toFixed(3) : Number(v).toFixed(2);
+const fmtDay = (iso) => iso ? fmtTime(iso) : "-";
+/* fetch + JSON with the HTTP status checked: a 500 page must not be parsed as data. */
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
 const signCls = (v) => v > 0 ? "up-txt" : v < 0 ? "down-txt" : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtTime = (iso, withTime) => {
@@ -23,7 +35,7 @@ const ago = (iso) => {
   if (s < 129600) return Math.round(s / 3600) + " h ago";
   return Math.round(s / 86400) + " days ago";
 };
-const ANALYSTS = { trend: "Trend", momentum: "Momentum", volatility: "Volatility", volume: "Volume / flow", sentiment: "Sentiment", quant: "Quant (ML)", news: "News (LLM)" };
+const ANALYSTS = { trend: "Trend", momentum: "Momentum", volatility: "Volatility", volume: "Volume / flow", sentiment: "Sentiment", quant: "Quant (ML)", news: "News (cached scores)" };
 const kpi = (label, value, delta = "", cls = "") =>
   `<div class="kpi"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="delta">${delta}</div></div>`;
 
@@ -31,18 +43,19 @@ const kpi = (label, value, delta = "", cls = "") =>
 const charts = {};
 function C() {
   return { text: css("--text"), text2: css("--text-2"), muted: css("--muted"), grid: css("--grid"),
-           s1: css("--series-1"), s2: css("--series-2"), good: css("--good"), bad: css("--critical"),
+           s1: css("--series-1"), s2: css("--series-2"), s3: css("--series-3"), good: css("--good"), bad: css("--critical"),
            warn: css("--warning"), surface: css("--surface") };
 }
 function applyChartDefaults() {
   const c = C();
   Object.assign(Chart.defaults, { color: c.text2, borderColor: c.grid, animation: false });
   Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-  Chart.defaults.font.size = 12;
+  const large = document.documentElement.dataset.size === "large";
+  Chart.defaults.font.size = large ? 15 : 12;
   Chart.defaults.plugins.legend.display = false;
   Object.assign(Chart.defaults.plugins.tooltip, { backgroundColor: c.surface, titleColor: c.text, bodyColor: c.text2,
     borderColor: c.grid, borderWidth: 1, padding: 10 });
-  Chart.defaults.elements.line.borderWidth = 2;
+  Chart.defaults.elements.line.borderWidth = large ? 3 : 2;
   Chart.defaults.elements.point.radius = 0;
   Chart.defaults.elements.point.hoverRadius = 4;
 }
@@ -67,7 +80,7 @@ Chart.register({
       if (b.from !== undefined) {
         const x0 = Math.max(x.getPixelForValue(+new Date(b.from)), a.left), x1 = Math.min(x.getPixelForValue(+new Date(b.to)), a.right);
         if (x1 > x0) { ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top); }
-        if (b.label) { ctx.fillStyle = C().muted; ctx.font = "12px system-ui"; ctx.fillText(b.label, x0 + 6, a.top + 14); }
+        if (b.label && x1 - x0 > 48) { ctx.fillStyle = C().muted; ctx.font = "12px system-ui"; ctx.fillText(b.label, x0 + 6, a.top + 14); }
       } else {
         const y0 = Math.max(y.getPixelForValue(b.yTo), a.top), y1 = Math.min(y.getPixelForValue(b.yFrom), a.bottom);
         ctx.fillRect(a.left, y0, a.right - a.left, y1 - y0);
@@ -86,24 +99,48 @@ $("#themeToggle").addEventListener("click", () => {
   rebuildTradingCharts(true);
 });
 try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+/* ?theme=light|dark and ?size=large: a bookmark for the projector, without clicking through the toggles. */
+const urlOpts = new URLSearchParams(location.search);
+if (["light", "dark"].includes(urlOpts.get("theme"))) document.documentElement.dataset.theme = urlOpts.get("theme");
 
-document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
+function setSize(large) {
+  document.documentElement.dataset.size = large ? "large" : "normal";
+  $("#sizeToggle").setAttribute("aria-pressed", String(large));
+  try { localStorage.setItem("size", large ? "large" : "normal"); } catch (e) { /* storage unavailable */ }
+}
+$("#sizeToggle").addEventListener("click", () => {
+  setSize(document.documentElement.dataset.size !== "large");
+  applyChartDefaults();
+  if (overviewData) renderOverview(overviewData);
+  rebuildTradingCharts(true);
+});
+try { if (localStorage.getItem("size") === "large") setSize(true); } catch (e) { /* ignore */ }
+if (urlOpts.get("size") === "large") setSize(true);
+
+function showTab(name) {
+  const btn = document.querySelector(`.tab[data-tab="${CSS.escape(name)}"]`);
+  if (!btn) return;
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + btn.dataset.tab));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
+}
+document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
+  showTab(btn.dataset.tab);
+  history.replaceState(null, "", "#" + btn.dataset.tab);  // a link or a refresh reopens the same tab
 }));
+if (location.hash) showTab(location.hash.slice(1));
 
 /* ------------------------------------------------------------ data sync pill */
 let lastSeenCandle = null;
 async function pollData() {
   try {
-    const st = await (await fetch("/api/data/status")).json();
+    const st = await getJSON("/api/data/status");
     const dot = $("#dataDot");
     dot.className = "dot " + (st.syncing ? "busy" : st.ok ? "ok" : "err");
     const newC = st.live_candles ? ` · +${st.live_candles.toLocaleString()} new candles` : "";
     $("#dataText").textContent = st.syncing ? "Syncing with Binance…"
       : !st.last_sync && st.ok ? (st.auto_sync ? "Waiting for the first Binance sync…" : "Snapshot data only - press Sync now")
       : st.ok ? `Data up to ${fmtTime(st.last_candle, true)}${newC} · synced ${ago(st.last_sync)}`
-              : `Sync failed (${ago(st.last_attempt)}) - using stored data`;
+              : `Binance unreachable (${ago(st.last_attempt)}) - showing stored data; Replay still works`;
     if (!st.last_sync && st.ok) dot.className = "dot";
     $("#dataPill").title = st.ok ? `Auto-sync every ${Math.round(st.every_seconds / 60)} min` : (st.error || "");
     $("#syncBtn").disabled = !!st.syncing;
@@ -114,47 +151,126 @@ async function pollData() {
 $("#syncBtn").addEventListener("click", async () => {
   $("#dataDot").className = "dot busy";
   $("#dataText").textContent = "Syncing with Binance…";
-  await fetch("/api/data/sync", { method: "POST" });
+  try { await getJSON("/api/data/sync", { method: "POST" }); }
+  catch (e) { $("#dataText").textContent = "Sync failed - Binance may be unreachable; stored data is still used"; }
   setTimeout(pollData, 1500);
 });
 
 /* ------------------------------------------------------------ overview */
-let overviewData = null;
+let overviewData = null, overviewFailures = 0;
+function showOverviewError(msg) {
+  $("#overviewLoading").hidden = true;
+  $("#overviewError").hidden = false;
+  $("#overviewErrorText").textContent = msg;
+}
 async function loadOverview() {
   try {
-    const d = await (await fetch("/api/overview")).json();
+    const d = await getJSON("/api/overview");
+    overviewFailures = 0;
     if (d.status === "loading") return setTimeout(loadOverview, 1500);
-    if (d.status === "error") { $("#overviewLoading").textContent = "Could not build the overview: " + d.error; return; }
+    if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
     overviewData = d;
     $("#overviewLoading").hidden = true;
+    $("#overviewError").hidden = true;
     $("#overviewBody").hidden = false;
     renderOverview(d);
     renderFigures(d.figures);
-  } catch (e) { setTimeout(loadOverview, 2000); }
+  } catch (e) {
+    overviewFailures += 1;
+    if (overviewFailures >= 3) showOverviewError("The dashboard server does not answer (" + e.message + "). Is `python -m dashboard` still running?");
+    setTimeout(loadOverview, 3000);
+  }
 }
+$("#overviewRetry").addEventListener("click", async () => {
+  $("#overviewError").hidden = true;
+  $("#overviewLoading").hidden = false;
+  try { await getJSON("/api/overview/refresh", { method: "POST" }); } catch (e) { /* loadOverview reports it */ }
+  setTimeout(loadOverview, 1000);
+});
 
 function ratingBadge(r) { return `<span class="rating ${esc(r)}">${esc(r)}</span>`; }
 
+function freshTile(label, value, detail, state) {
+  const badge = { ok: '<span class="badge ok">fresh</span>', stale: '<span class="badge stale">stale</span>',
+                  off: '<span class="badge off">off</span>' }[state] || "";
+  return `<div class="fresh"><div class="label">${label}</div><div class="value">${value}${badge}</div><div class="delta">${detail}</div></div>`;
+}
+
+function renderFreshness(d) {
+  const data = d.data, teams = d.teams || {}, news = d.news || {};
+  const priceAge = (Date.now() - new Date(data.last).getTime()) / 3600e3;
+  const tiles = [freshTile("Prices (Binance)", fmtTime(data.last, true), `last closed hourly candle · ${ago(data.last)}`, priceAge > 3 ? "stale" : "ok")];
+  const fgAge = data.fear_greed_last ? (Date.now() - new Date(data.fear_greed_last).getTime()) / 86400e3 : null;
+  tiles.push(freshTile("Fear & Greed (sentiment analyst)", fmtDay(data.fear_greed_last),
+    fgAge == null ? "no data: the sentiment analyst abstains" : `daily index · ${ago(data.fear_greed_last)}`,
+    fgAge == null ? "off" : fgAge > 2 ? "stale" : "ok"));
+  const newsTeams = Object.entries(teams).filter(([, t]) => t.analysts.includes("news"));
+  if (!newsTeams.length) {
+    tiles.push(freshTile("News analyst", "not in a selected team", "the selected 1D team does not read news", "off"));
+  }
+  for (const [iv, t] of newsTeams) {
+    const st = news[t.team.endsWith("lexicon") ? "lexicon" : "llm"] || {};
+    tiles.push(freshTile(`News analyst (${iv}, ${esc(st.scorer || "?")} scores)`, st.last_day ? fmtDay(st.last_day) : "no scores",
+      !st.last_day ? "no news scores: the analyst abstains on every candle"
+        : st.stale ? `${st.days_behind} days behind the prices: the analyst abstains on the newer candles`
+        : "headline scores up to date", !st.last_day ? "off" : st.stale ? "stale" : "ok"));
+  }
+  $("#freshness").innerHTML = tiles.join("");
+}
+
+function verdictCell(row) {
+  return row.passed ? '<span class="verdict-pass">✓ PASS</span>' : '<span class="verdict-fail">✗ FAIL</span>';
+}
+
+function renderEvaluation(ev) {
+  const rows = (ev && ev.verdict) || [];
+  if (!rows.length) {
+    $("#verdict").innerHTML = "<strong>No evaluation results found.</strong> Run <code>python scripts/run_agent_evaluation.py all</code>.";
+    $("#verdictTable").innerHTML = "";
+    return;
+  }
+  const passed = ev.passed_on.length ? ev.passed_on.join(", ") + " candles" : "no candle size";
+  const significant = rows.filter((r) => r.p_value != null && r.p_value < 0.05).map((r) => r.interval);
+  const smaWins = rows.filter((r) => !r.beats_sma).map((r) => r.interval);
+  $("#verdict").innerHTML = `<strong>Verdict:</strong> the business criterion is met on ${esc(passed)} only.
+    ${significant.length ? `The difference is significant on ${significant.join(", ")}.` : "No difference is statistically significant."}
+    ${smaWins.length === rows.length ? "The one-line SMA200 filter has a higher Sharpe on every candle size."
+      : smaWins.length ? `The one-line SMA200 filter has a higher Sharpe on ${smaWins.join(", ")}.` : "The agent beats the SMA200 filter on every candle size."}
+    The agent's clear benefit is risk: a test-window max drawdown of ${rows.map((r) => fmtRet(r.agent_max_dd, 0)).join(" / ")}
+    against ${rows.map((r) => fmtRet(r.bh_max_dd, 0)).join(" / ")} for buy-and-hold (${rows.map((r) => r.interval).join(" / ")}).
+    This is a learning project, not financial advice.`;
+  $("#verdictTable").innerHTML = `<thead><tr><th>Candles</th><th>Selected team</th><th class="n">Agent Sharpe</th><th class="n">Buy-and-hold</th>
+    <th class="n">SMA200 filter</th><th class="n">p vs buy-and-hold</th><th class="n">Probabilistic Sharpe</th><th class="n">Max DD agent / B&amp;H</th><th>Verdict</th></tr></thead><tbody>` +
+    rows.map((r) => `<tr><td>${r.interval}</td><td>${esc(r.team)}</td>
+      <td class="n">${fmtSharpe(r.agent_sharpe)} / ${fmtSharpe(r.next_candle_sharpe)}</td><td class="n">${fmtSharpe(r.bh_sharpe)}</td>
+      <td class="n">${fmtSharpe(r.sma_sharpe)}</td><td class="n">${fmtP(r.p_value)}</td><td class="n">${fmtProb(r.psr)}</td>
+      <td class="n">${fmtRet(r.agent_max_dd, 0)} / ${fmtRet(r.bh_max_dd, 0)}</td><td>${verdictCell(r)}</td></tr>`).join("") + "</tbody>";
+
+  const fwd = ev.forward || [];
+  $("#forwardHint").textContent = fwd.length ? `${fmtDay(fwd[0].start)} → ${fmtDay(fwd[0].end)} · settings frozen in git before the data was downloaded`
+    : "Not run yet: python scripts/run_forward_test.py run";
+  $("#forwardTable").innerHTML = fwd.length ? `<thead><tr><th>Candles</th><th class="n">Agent</th><th class="n">Buy-and-hold</th><th class="n">SMA200</th><th class="n">Sharpe agent / B&amp;H</th></tr></thead><tbody>` +
+    fwd.map((r) => `<tr><td>${r.interval}</td><td class="n ${signCls(r.agent_return)}">${fmtRet(r.agent_return)}</td>
+      <td class="n ${signCls(r.bh_return)}">${fmtRet(r.bh_return)}</td><td class="n ${signCls(r.sma_return)}">${fmtRet(r.sma_return)}</td>
+      <td class="n">${fmtSharpe(r.agent_sharpe)} / ${fmtSharpe(r.bh_sharpe)}</td></tr>`).join("") + "</tbody>" : "";
+}
+
 function renderOverview(d) {
-  const c = C(), data = d.data;
-  const test4 = d.backtests.find((b) => b.interval === "4h" && b.period.startsWith("Test"));
+  const c = C(), data = d.data, ev = d.evaluation || {};
   const now = d.agent_now;
+  const four = (ev.verdict || []).find((r) => r.interval === "4h");
   $("#overviewKpis").innerHTML = [
     kpi("BTC price (last closed hour)", usd(data.last_price, 0), `${pct(data.change_24h_pct, 2)} in 24 h`, signCls(data.change_24h_pct)),
     kpi("Data coverage", (data.hourly_rows || 0).toLocaleString() + " h", `${fmtTime(data.first)} → ${fmtTime(data.last, true)}`),
     kpi("New since the snapshot", "+" + (data.new_candles || 0).toLocaleString(), `snapshot ends ${fmtTime(data.snapshot_end)}`),
     kpi("Agents now (4h)", now ? ratingBadge(now.plan.rating) : "-", now ? `conviction ${signed(now.plan.conviction)}` : ""),
-    test4 ? kpi("Agents on test window", pct(test4.agent_pct), `buy-and-hold ${pct(test4.bh_pct)}`, signCls(test4.agent_pct - test4.bh_pct)) : "",
-    test4 ? kpi("Max drawdown (test)", pct(test4.max_dd_pct), `${test4.trades} trades, fees ${usd(test4.fees, 0)}`, "down-txt") : "",
+    four ? kpi("4h agent, test window", fmtRet(four.agent_return), `buy-and-hold ${fmtRet(four.bh_return)}`, signCls(four.agent_return - four.bh_return)) : "",
+    four ? kpi("4h max drawdown, test", fmtRet(four.agent_max_dd), `buy-and-hold ${fmtRet(four.bh_max_dd)}`, "down-txt") : "",
   ].join("");
+  renderFreshness(d);
+  renderEvaluation(ev);
 
-  const beat = d.backtests.filter((b) => b.agent_pct > b.bh_pct).length;
-  const profitable = d.backtests.filter((b) => b.agent_pct > 0).length;
-  $("#verdict").innerHTML = `<strong>Honest read:</strong> the rule-based team beat buy-and-hold in ${beat} of ${d.backtests.length} backtests below
-    and made money in ${profitable}. Its edge is mostly defensive: it cuts exposure when the debate turns bearish, which limits drawdowns in falling markets,
-    and it lags in strong rallies. Fast candles (1h and below) lose to fees. This is a learning project, not financial advice.`;
-
-  const first = d.price[0].t, last = d.price[d.price.length - 1].t;
+  const last = d.price[d.price.length - 1].t;
   makeChart("priceHistory", {
     type: "line",
     data: { datasets: [{ data: d.price.map((p) => ({ x: p.t, y: p.v })), borderColor: c.s1 }] },
@@ -166,24 +282,28 @@ function renderOverview(d) {
           label: data.new_candles ? "new data" : "" }] } } },
   });
 
-  if (d.main_backtest) {
-    makeChart("mainBacktest", {
-      type: "line",
-      data: { datasets: [
-        { label: "Agent wallet", data: d.main_backtest.equity.map((p) => ({ x: p.t, y: p.v })), borderColor: c.s1 },
-        { label: "Buy-and-hold", data: d.main_backtest.bh.map((p) => ({ x: p.t, y: p.v })), borderColor: c.s2 },
-      ] },
-      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-        scales: { x: timeScale("month"), y: valueScale({ ticks: usdTicks }) },
-        plugins: { tooltip: { callbacks: { title: (it) => fmtTime(it[0].parsed.x, true), label: (it) => ` ${it.dataset.label}: ${usd(it.parsed.y)}` } } } },
-    });
-  }
+  const curves = ev.test_curves_4h || {};
+  const line = (key) => (curves[key] || []).map((p) => ({ x: p.t, y: p.v }));
+  makeChart("mainBacktest", {
+    type: "line",
+    data: { datasets: [
+      { label: "Agent", data: line("agent"), borderColor: c.s1, order: 1 },
+      { label: "Buy-and-hold", data: line("bh"), borderColor: c.s2, order: 2 },
+      { label: "SMA200 filter", data: line("sma"), borderColor: c.s3, borderDash: [6, 4], order: 3 },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: timeScale("month"), y: valueScale({ ticks: usdTicks }) },
+      plugins: { tooltip: { callbacks: { title: (it) => fmtTime(it[0].parsed.x, true), label: (it) => ` ${it.dataset.label}: ${usd(it.parsed.y)}` } } } },
+  });
 
-  $("#backtestTable").innerHTML = `<thead><tr><th>Period</th><th>Candle</th><th>Agents</th><th>Buy &amp; hold</th><th>Sharpe</th><th>Max DD</th><th>Trades</th></tr></thead><tbody>` +
-    d.backtests.map((b) => `<tr><td>${esc(b.period)}<div class="muted">${fmtTime(b.from)} → ${fmtTime(b.to)}</div></td><td>${b.interval}</td>
+  $("#backtestTable").innerHTML = `<thead><tr><th>Period</th><th>Candle</th><th>Team</th><th class="n">Agents</th><th class="n">Buy &amp; hold</th><th class="n">Sharpe agent / B&amp;H</th><th class="n">Max DD</th><th class="n">Trades</th></tr></thead><tbody>` +
+    d.backtests.map((b) => `<tr><td>${esc(b.period)}<div class="muted">${fmtTime(b.from)} → ${fmtTime(b.to)}</div></td><td>${b.interval}</td><td>${esc(b.team)}</td>
       <td class="n ${signCls(b.agent_pct)}">${pct(b.agent_pct)}</td><td class="n ${signCls(b.bh_pct)}">${pct(b.bh_pct)}</td>
-      <td class="n">${b.agent_sharpe == null ? "-" : b.agent_sharpe.toFixed(2)} <span class="muted">vs ${b.bh_sharpe == null ? "-" : b.bh_sharpe.toFixed(2)}</span></td>
+      <td class="n">${fmtSharpe(b.agent_sharpe)} / ${fmtSharpe(b.bh_sharpe)}</td>
       <td class="n">${pct(b.max_dd_pct)}</td><td class="n">${b.trades}</td></tr>`).join("") + "</tbody>";
+  $("#builtAt").textContent = `Computed ${fmtTime(d.built_at, true)} (${ago(d.built_at)}) from data up to ${fmtTime(data.last, true)}. ` +
+    "Sharpe uses the evaluation's own function, so it matches metrics.csv for the same candles.";
+  $("#nowTitle").textContent = `What the agent team thinks right now (4h, ${d.agent_now_team || "core"} team)`;
 
   $("#nowTime").textContent = now ? `decision at ${fmtTime(now.timestamp, true)} UTC candle close` : "";
   $("#agentNow").innerHTML = now ? `
@@ -227,6 +347,7 @@ function renderOverview(d) {
 
 /* ------------------------------------------------------------ figures */
 function renderFigures(figs) {
+  $("#galleryEmpty").hidden = figs.length > 0;
   const groups = {};
   figs.forEach((f) => (groups[f.section] = groups[f.section] || []).push(f));
   $("#gallery").innerHTML = Object.entries(groups).map(([sec, items]) => `<div class="gallery-section"><h3>${esc(sec)}</h3><div class="gallery">` +
@@ -347,6 +468,8 @@ function setHistory(h) {
 
 function addRecords(recs) {
   if (!recs.length) return;
+  const hint = $("#liveEmpty");
+  if (hint) hint.remove();  // the chart has data from now on
   const lc = charts.liveChart.data.datasets, wc = charts.walletChart.data.datasets;
   const cc = charts.convictionChart.data.datasets, ec = charts.exposureChart.data.datasets[0];
   for (const r of recs) {
@@ -421,7 +544,8 @@ function setStatus(st) {
   const pill = $("#statusPill");
   pill.textContent = st.status;
   pill.className = "pill " + st.status;
-  $("#statusMsg").textContent = st.message || "";
+  const offline = st.status === "error" && st.mode === "live";
+  $("#statusMsg").textContent = (st.message || "") + (offline ? " - Binance may be unreachable: switch Mode to Replay, which runs on stored data." : "");
   const running = st.status === "running" || st.status === "starting";
   $("#startBtn").disabled = running;
   $("#stopBtn").disabled = !running;
@@ -436,7 +560,7 @@ async function poll(forcePipeline) {
   if (inFlight) return;
   inFlight = true;
   try {
-    const st = await (await fetch("/api/session/state?since=" + T.next)).json();
+    const st = await getJSON("/api/session/state?since=" + T.next);
     if (st.status === "idle") return;
     if (T.next === 0 && st.history && st.history.length) setHistory(st.history);
     addRecords(st.records || []);
@@ -477,6 +601,19 @@ function syncControls() {
     + (["1m", "5m", "15m", "1h"].includes(iv) ? "Short candles flip often - the cooldown and smoothing settings keep fees in check, but in backtests 1h candles still lost to fees." : "")
     + (iv !== "1h" ? " The quant analyst abstains (the team's ML model is trained on 1h candles)." : "");
 }
+/* The news analyst reads cached daily scores: say which, and when they stop, before a session starts. */
+let sessionNews = null;
+function renderNewsNote() {
+  const on = !!document.querySelector('#analystChecks input[value="news"]:checked');
+  const n = sessionNews, el = $("#newsNote");
+  el.hidden = !on || !n;
+  if (!n) return;
+  el.innerHTML = !n.last_day ? '<span class="badge off">off</span> No news scores cached: the news analyst abstains on every candle.'
+    : `News analyst reads the <b>${esc(n.scorer)}</b> scores, up to ${fmtDay(n.last_day)}` +
+      (n.stale ? ` <span class="badge stale">stale</span> ${n.days_behind} days behind the prices: it abstains on later candles.` : ' <span class="badge ok">fresh</span>');
+}
+getJSON("/api/agents/config").then((cfg) => { sessionNews = cfg.news || null; renderNewsNote(); }).catch(() => {});
+$("#analystChecks").addEventListener("change", renderNewsNote);
 $("#mode").addEventListener("change", syncControls);
 $("#interval").addEventListener("change", syncControls);
 $("#speed").addEventListener("input", (e) => { $("#speedVal").textContent = e.target.value; });
@@ -495,11 +632,15 @@ $("#startBtn").addEventListener("click", async () => {
   $("#pipeline").innerHTML = `<p class="muted">Waiting for the first decision…</p>`;
   rebuildTradingCharts(false);
   setStatus({ status: "starting", message: body.mode === "live" ? "Connecting to Binance…" : "Preparing candles and indicators…" });
-  const r = await fetch("/api/session/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) { setStatus({ status: "error", message: "Could not start: " + (await r.text()) }); return; }
+  try {
+    await getJSON("/api/session/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) { setStatus({ status: "error", message: "Could not start: " + e.message }); return; }
   startPolling();
 });
-$("#stopBtn").addEventListener("click", async () => { await fetch("/api/session/stop", { method: "POST" }); poll(); });
+$("#stopBtn").addEventListener("click", async () => {
+  try { await getJSON("/api/session/stop", { method: "POST" }); } catch (e) { /* already stopped: poll shows the state */ }
+  poll();
+});
 
 /* ------------------------------------------------------------ boot */
 applyChartDefaults();

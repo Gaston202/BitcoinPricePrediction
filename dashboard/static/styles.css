@@ -1,5 +1,6 @@
-/* Palette: the project's validated categorical slots (src/visualization/style.py),
-   with the dark-surface steps of the same hues. Status colors are reserved for buy/sell. */
+/* Palette: the project's validated categorical slots (src/visualization/style.py: blue, orange, aqua),
+   with the dark-surface steps of the same hues (checked with the dataviz validator, light and dark).
+   Light aqua is below 3:1 on the surface, so its series is also dashed and listed in a table. Status colors are reserved for buy/sell. */
 :root, [data-theme="dark"] {
   color-scheme: dark;
   --bg: #121211;
@@ -12,6 +13,7 @@
   --grid: #2c2c29;
   --series-1: #3987e5;
   --series-2: #d95926;
+  --series-3: #199e70;
   --good: #0ca30c;
   --critical: #d03b3b;
   --warning: #fab219;
@@ -30,6 +32,7 @@
   --grid: #e4e3df;
   --series-1: #2a78d6;
   --series-2: #eb6834;
+  --series-3: #1baf7a;
   --good: #0ca30c;
   --critical: #d03b3b;
   --warning: #c98500;
@@ -272,3 +275,58 @@ button.mini {
 .gallery-section h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 18px 0 10px; }
 .now-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .now-head .big { font-size: 22px; font-weight: 700; }
+
+.sw.s5 { border-color: var(--series-3); }
+
+/* "How to read this" panel at the top of each tab */
+.howto {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 16px; margin-bottom: 16px; color: var(--text-2);
+}
+.howto summary { cursor: pointer; font-weight: 600; color: var(--text); }
+.howto ul { margin: 8px 0 2px; padding-left: 20px; }
+.howto li { margin: 4px 0; }
+
+/* loading / error */
+.error-box {
+  border: 1px solid var(--border); border-left: 4px solid var(--critical); background: var(--surface);
+  border-radius: 10px; padding: 16px; margin-bottom: 16px; color: var(--text-2);
+}
+.error-box p { margin: 0 0 10px; }
+
+/* input freshness strip */
+.freshness { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.fresh { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+.fresh .label { color: var(--muted); font-size: 12px; }
+.fresh .value { font-weight: 600; margin-top: 2px; }
+.fresh .delta { color: var(--text-2); font-size: 12px; margin-top: 2px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-left: 6px; }
+.badge.ok { background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); }
+.badge.stale { background: color-mix(in srgb, var(--warning) 26%, transparent); color: var(--text); }
+.badge.off { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+.verdict-pass { color: var(--good); font-weight: 700; }
+.verdict-fail { color: var(--critical); font-weight: 700; }
+
+/* projector: larger type everywhere (charts follow via Chart.defaults in app.js) */
+[data-size="large"] body { font-size: 17px; }
+[data-size="large"] h1 { font-size: 20px; }
+[data-size="large"] .card-head h2 { font-size: 18px; }
+[data-size="large"] .hint, [data-size="large"] .foot, [data-size="large"] .muted,
+[data-size="large"] .kpi .label, [data-size="large"] .kpi .delta, [data-size="large"] .legend,
+[data-size="large"] .fresh .label, [data-size="large"] .fresh .delta { font-size: 15px; }
+[data-size="large"] .table { font-size: 16px; }
+[data-size="large"] .kpi .value { font-size: 28px; }
+[data-size="large"] .chart { height: 320px; }
+[data-size="large"] .chart.tall { height: 440px; }
+[data-size="large"] main { max-width: none; }
+.table th.n { text-align: right; }
+.tab, button.primary, button.ghost { white-space: nowrap; }
+.topbar { flex-wrap: wrap; row-gap: 10px; }
+.brand { flex-shrink: 0; }
+h1 { white-space: nowrap; }
+[data-size="large"] .sub { display: none; }
+.empty-hint {
+  position: absolute; inset: 0; display: grid; place-items: center; margin: 0;
+  color: var(--muted); font-size: 14px; pointer-events: none;
+}
+.empty-hint ~ canvas { opacity: 0.25; }

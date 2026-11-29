@@ -100,12 +100,19 @@ Your browser opens at **http://127.0.0.1:8000** (stop the server with `Ctrl+C`).
 | Sync Binance data more often | `python -m dashboard --sync-every 60` |
 | Offline (no background sync) | `python -m dashboard --no-sync` |
 | Reachable from your network | `python -m dashboard --host 0.0.0.0` |
+| Projector / presentation | open `http://127.0.0.1:8000/?size=large` (or press **Projector**); add `&theme=light` for a bright room |
+| Open a tab directly | `http://127.0.0.1:8000/#trading`, `#figures` |
+
+If Binance is unreachable the dashboard keeps running on the stored data: the header says so, and **Replay** works
+offline. Only **Live** mode needs the network.
 
 In the dashboard:
 
 1. **Header** - shows how fresh the data is; **Sync now** downloads the newest candles immediately.
-2. **Overview** - price history (new data highlighted), agent backtests vs. buy-and-hold, what the agent team thinks
-   right now, Fear & Greed, volatility, and the team's ML model results.
+2. **Overview** - the business-criterion verdict and the forward test (read from `reports/results/agent/`, the same
+   numbers as `docs/13`), how fresh each input is (prices, Fear & Greed, news: marked *stale* when the analyst has to
+   abstain), replays of the selected teams on recent data, what the 4h team thinks right now, and the ML model.
+   Each tab opens with a short "How to read this" panel.
 3. **Agent Trading** - choose a mode and press **▶ Start agents**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
      the last 30-365 days, or the team's test window.
