@@ -5,7 +5,8 @@
     python scripts/run_agent_evaluation.py evaluate      # 3. all windows + baselines + bootstrap
     python scripts/run_agent_evaluation.py ablation      # 4. one component removed at a time
     python scripts/run_agent_evaluation.py sensitivity   # 5. costs, delay and rule parameters
-    python scripts/run_agent_evaluation.py all           # 2-5 in order (tune is run separately,
+    python scripts/run_agent_evaluation.py dsr           # 6. deflated Sharpe of the selected teams
+    python scripts/run_agent_evaluation.py all           # 2-6 in order (tune is run separately,
                                                           #   because its result is copied into
                                                           #   src/agents/config.py INTERVAL_PRESETS)
 
@@ -21,6 +22,8 @@ import logging
 import sys
 import time
 from pathlib import Path
+
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -57,9 +60,17 @@ def step_evaluate(data: MarketData, chosen: dict) -> None:
     ex.save(curves, "equity_curves.parquet")
 
 
+def step_dsr(data: MarketData, chosen: dict) -> None:
+    grid = pd.read_csv(ex.RESULTS_DIR / "preset_tuning.csv")
+    teams = pd.read_csv(ex.RESULTS_DIR / "team_selection.csv")
+    table = ex.deflated_sharpe_table(data, chosen, grid, teams)
+    ex.save(table, "deflated_sharpe.csv")
+    print(table[["interval", "window", "trials_counted", "sharpe", "n_trials", "psr", "dsr"]].round(3).to_string())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["tune", "select", "evaluate", "ablation", "sensitivity", "all"])
+    parser.add_argument("step", choices=["tune", "select", "evaluate", "ablation", "sensitivity", "dsr", "all"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     t0 = time.time()
@@ -74,6 +85,8 @@ def main() -> None:
             ex.save(ex.ablation(data, chosen), "ablation.csv")
         if args.step in ("sensitivity", "all"):
             ex.save(ex.sensitivity(data, chosen), "sensitivity.csv")
+        if args.step in ("dsr", "all"):
+            step_dsr(data, chosen)
     print(f"done in {(time.time() - t0) / 60:.1f} min -> {ex.RESULTS_DIR}")
 
 

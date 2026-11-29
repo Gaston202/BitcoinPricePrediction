@@ -7,6 +7,7 @@ Order matters, because only the development period may be used to choose anythin
 3. evaluate          every team + every baseline on every window, with bootstrap tests
 4. ablation          remove one component at a time from the selected team
 5. sensitivity       fees, slippage, execution delay and the main rule parameters
+6. deflated Sharpe   is the selected team's Sharpe more than the luck of the best of N trials?
 
 All results go to reports/results/agent/ (run with scripts/run_agent_evaluation.py).
 """
@@ -17,6 +18,7 @@ import itertools
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from src import config
@@ -32,6 +34,8 @@ from src.evaluation.agent_backtest import (
     trade_targets,
     window_table,
 )
+from src.evaluation.baselines import periods_per_year
+from src.evaluation.deflated_sharpe import deflated_sharpe
 from src.evaluation.portfolio import (
     STRATEGIES,
     bar_returns,
@@ -267,6 +271,60 @@ def sensitivity(data: MarketData, chosen: dict, intervals=INTERVALS, windows=(DE
                         **performance(sim, iv),
                     }
                 )
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- 6. deflated Sharpe
+def trial_sharpes(preset_grid: pd.DataFrame, team_table: pd.DataFrame, intervals) -> np.ndarray:
+    """Per-candle Sharpe of every configuration tried on the development period for these intervals.
+
+    The trials are the preset grid (tuned with the core team) and the team comparison; the saved Sharpes
+    are annualized, the DSR formulas need them per candle.
+    """
+    parts = []
+    for iv in intervals:
+        annual = pd.concat(
+            [
+                preset_grid.loc[preset_grid["interval"] == iv, "sharpe"],
+                team_table.loc[team_table["interval"] == iv, "sharpe"],
+            ]
+        )
+        parts.append(annual.to_numpy() / np.sqrt(periods_per_year(iv)))
+    return np.concatenate(parts)
+
+
+def deflated_sharpe_table(
+    data: MarketData,
+    chosen: dict,
+    preset_grid: pd.DataFrame,
+    team_table: pd.DataFrame,
+    intervals=INTERVALS,
+    windows=(DEV, "test"),
+) -> pd.DataFrame:
+    """PSR and DSR of the selected team per interval and window, for two ways of counting the trials.
+
+    "this interval" counts the 52 configurations compared for that candle size. "all intervals" counts the
+    trials of every candle size (as if the candle size had been picked after seeing every result) but keeps
+    this interval's spread: per-candle Sharpes of different candle sizes are on different scales.
+    """
+    rows = []
+    for iv, win in itertools.product(intervals, windows):
+        team = chosen[iv]
+        _, sim = run_agent(_segment(data, iv, win, team), iv, team)
+        returns = bar_returns(sim["equity"]).to_numpy()
+        own = trial_sharpes(preset_grid, team_table, (iv,))
+        counts = {"this interval": len(own), "all intervals": len(trial_sharpes(preset_grid, team_table, intervals))}
+        for counted, n_trials in counts.items():
+            rows.append(
+                {
+                    "interval": iv,
+                    "window": win,
+                    "team": team,
+                    "trials_counted": counted,
+                    "sharpe": performance(sim, iv)["sharpe"],
+                    **deflated_sharpe(returns, own, n_trials),
+                }
+            )
     return pd.DataFrame(rows)
 
 
