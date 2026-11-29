@@ -9,6 +9,7 @@ Same call shape as TradingAgents' propagate(), but every step is a rule.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -20,9 +21,29 @@ from src.agents.memory import DecisionMemory
 from src.agents.researchers import rate, run_debate
 from src.agents.state import AgentState
 
+# The market facts each decision stores for the dashboard's "what the agents saw" panel.
+MARKET_SNAPSHOT_KEYS = (
+    "atr_pct",
+    "vol_ratio",
+    "rsi14",
+    "ema20",
+    "ema50",
+    "sma200",
+    "funding_rate",
+    "fear_greed",
+    "long_short_ratio",
+    "p_up",
+    "news_score_3d",
+)
+
+
+def buy_and_hold(initial_cash: float, fee: float, price, first_price: float):
+    """The wallet value of buying BTC with everything at the first price (one fee) and holding it."""
+    return initial_cash * (1 - fee) * price / first_price
+
 
 class TradingAgentsGraph:
-    def __init__(self, cfg: dict | None = None, interval: str = "1h", memory_log=None) -> None:
+    def __init__(self, cfg: dict | None = None, interval: str = "1h", memory_log: Path | None = None) -> None:
         self.cfg = make_config(**(cfg or {}))
         self.interval = interval
         self.wallet = Wallet(cash=self.cfg["initial_cash"], fee=self.cfg["fee"])
@@ -98,22 +119,7 @@ class TradingAgentsGraph:
             proposal=proposal,
             risk_views=views,
             decision=decision,
-            market={
-                k: row.get(k)
-                for k in (
-                    "atr_pct",
-                    "vol_ratio",
-                    "rsi14",
-                    "ema20",
-                    "ema50",
-                    "sma200",
-                    "funding_rate",
-                    "fear_greed",
-                    "long_short_ratio",
-                    "p_up",
-                    "news_score_3d",
-                )
-            },
+            market={k: row.get(k) for k in MARKET_SNAPSHOT_KEYS},
         )
         self.last_state = state
         return state
@@ -128,8 +134,9 @@ class TradingAgentsGraph:
             )
             self.ms.stop_loss = self.ms.take_profit = None
             self.ms.last_trade_step = self.step
-        self.peak = max(self.peak, self.wallet.value(price))
-        self.max_dd = min(self.max_dd, self.wallet.value(price) / self.peak - 1)
+        equity = self.wallet.value(price)
+        self.peak = max(self.peak, equity)
+        self.max_dd = min(self.max_dd, equity / self.peak - 1)
         return {"trade": exit_trade}
 
     # ------------------------------------------------------------------ reporting
@@ -137,7 +144,7 @@ class TradingAgentsGraph:
         price = price if price is not None else (self.last_state.price if self.last_state else None)
         init = self.cfg["initial_cash"]
         equity = self.wallet.value(price) if price else init
-        bh = init * (1 - self.cfg["fee"]) * price / self.first_price if price and self.first_price else init
+        bh = buy_and_hold(init, self.cfg["fee"], price, self.first_price) if price and self.first_price else init
         sells = [t for t in self.wallet.trades if t["side"] == "SELL"]
         return {
             "equity": equity,
@@ -190,5 +197,5 @@ def run_backtest(
         )
     df = pd.DataFrame(rows).set_index("timestamp")
     if len(df):
-        df["bh_equity"] = graph.cfg["initial_cash"] * (1 - graph.cfg["fee"]) * df["price"] / df["price"].iloc[0]
+        df["bh_equity"] = buy_and_hold(graph.cfg["initial_cash"], graph.cfg["fee"], df["price"], df["price"].iloc[0])
     return graph, df

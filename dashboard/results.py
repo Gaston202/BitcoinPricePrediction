@@ -14,7 +14,8 @@ from typing import Any
 
 import pandas as pd
 
-from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, TEAM_NEWS_SCORER, TEAMS, WINDOWS
+from src.agents.overview import FALLBACK_TEAM, chosen_teams, team_card
+from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
 
@@ -38,28 +39,13 @@ def _selected_team(results: Path) -> dict[str, str]:
     return json.loads(path.read_text())["team"] if path.exists() else {}
 
 
-FALLBACK_TEAM = "core"  # candle sizes with no selected team (the live 1m-15m ones) start with the rules only
-
-
-def default_teams(intervals, results: Path = RESULTS_DIR) -> dict[str, dict]:
+def default_teams(intervals) -> dict[str, dict]:
     """interval -> the analyst team a new session starts with: the one selected on the development period.
 
     None of the selected teams uses the quant analyst, so a default session never trains its model.
     """
-    selected = _selected_team(results)
-    teams = {}
-    for iv in intervals:
-        name = selected.get(iv, FALLBACK_TEAM)
-        if name not in TEAMS:  # a selection.json older than the team list
-            name = FALLBACK_TEAM
-        teams[iv] = {
-            "team": name,
-            "label": TEAM_LABELS[name],
-            "analysts": TEAMS[name],
-            "news_scorer": TEAM_NEWS_SCORER.get(name),
-            "selected": selected.get(iv) == name,
-        }
-    return teams
+    chosen = chosen_teams()
+    return {iv: {**team_card(chosen.get(iv, FALLBACK_TEAM)), "selected": iv in chosen} for iv in intervals}
 
 
 def _one(df: pd.DataFrame, **match: Any) -> pd.Series | None:

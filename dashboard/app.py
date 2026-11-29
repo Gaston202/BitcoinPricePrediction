@@ -27,7 +27,14 @@ from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
 from src.agents.overview import build_overview, current_freshness, news_status
-from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession, news_scores
+from src.agents.session import (
+    LIVE_INTERVALS,
+    MAX_SPEED,
+    PERIODS,
+    REPLAY_INTERVALS,
+    TradingSession,
+    news_scores,
+)
 from src.data import binance, update
 from src.evaluation import forward_test
 
@@ -248,7 +255,7 @@ class StartRequest(BaseModel):
     mode: Literal["replay", "live"] = "replay"
     interval: Literal["1m", "5m", "15m", "1h", "4h", "1D"] = "4h"
     period: Literal["new", "30d", "90d", "180d", "365d", "test"] = "90d"
-    speed: float = Field(20.0, gt=0, le=500)
+    speed: float = Field(20.0, gt=0, le=MAX_SPEED)
     initial_cash: float = Field(1000.0, gt=0, le=1e9)
     risk_profile: Literal["aggressive", "neutral", "conservative"] = "neutral"
     # None = the team selected for this candle size (what the page ticks by default)

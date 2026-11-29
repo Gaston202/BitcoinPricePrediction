@@ -77,6 +77,16 @@ def attach_sentiment(
 
 
 NEWS_SMOOTHING_DAYS = 3
+NEWS_STALE_AFTER = pd.Timedelta("3D")  # a score older than this (a news outage) is dropped, not carried on
+NEWS_COLUMNS = [
+    "news_score",
+    "news_score_3d",
+    "news_confidence",
+    "news_count",
+    "news_reason",
+    "news_confidence_3d",
+    "news_reason_3d",
+]
 
 
 def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFrame:
@@ -89,17 +99,8 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
     3-day window as news_score_3d (mean confidence and latest reason of its informative days).
     """
     out = ind.copy()
-    cols = [
-        "news_score",
-        "news_score_3d",
-        "news_confidence",
-        "news_count",
-        "news_reason",
-        "news_confidence_3d",
-        "news_reason_3d",
-    ]
     if sentiment is None or len(sentiment) == 0:
-        for c in cols:
+        for c in NEWS_COLUMNS:
             out[c] = np.nan
         return out
     daily = sentiment.copy()
@@ -132,10 +133,9 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
     # As-of join: each candle takes the latest table row as it is. Unlike ffill() on the union,
     # this keeps the NaN of an uninformative day instead of filling it with an older score.
     joined = table.reindex(out.index, method="ffill")
-    # Do not carry a stale score across a long news outage (more than 3 days).
     age = pd.Series(table.index, index=table.index).reindex(out.index, method="ffill")
-    stale = (out.index.to_series() - age) > pd.Timedelta("3D")
+    stale = (out.index.to_series() - age) > NEWS_STALE_AFTER
     joined.loc[stale.to_numpy()] = np.nan
-    for c in cols:
+    for c in NEWS_COLUMNS:
         out[c] = joined[c]
     return out

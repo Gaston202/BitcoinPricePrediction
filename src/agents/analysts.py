@@ -23,7 +23,12 @@ import math
 
 import numpy as np
 
+from src.agents.config import DEFAULT_CONFIG
 from src.agents.state import AnalystReport, Evidence
+
+# The volatility analyst calls a market turbulent at the same 7/30-bar volatility ratio the risk team uses.
+TURBULENT_VOL_RATIO = DEFAULT_CONFIG["high_vol_ratio"]
+RSI_OVERSOLD, RSI_OVERBOUGHT = 30, 70  # the textbook RSI zones (the research debate uses the same ones)
 
 
 def _ok(*values) -> bool:
@@ -89,10 +94,12 @@ def momentum_analyst(row: dict) -> AnalystReport:
     ev: list[Evidence] = []
     r, rp = row.get("rsi14"), row.get("rsi14_prev")
     if _ok(r, rp):
-        if r < 30:
-            ev.append(Evidence(f"RSI {r:.0f} is oversold (< 30): bounce likely", 1, 0.45, "oversold"))
-        elif r > 70:
-            ev.append(Evidence(f"RSI {r:.0f} is overbought (> 70): pullback likely", -1, 0.45, "overbought"))
+        if r < RSI_OVERSOLD:
+            ev.append(Evidence(f"RSI {r:.0f} is oversold (< {RSI_OVERSOLD}): bounce likely", 1, 0.45, "oversold"))
+        elif r > RSI_OVERBOUGHT:
+            ev.append(
+                Evidence(f"RSI {r:.0f} is overbought (> {RSI_OVERBOUGHT}): pullback likely", -1, 0.45, "overbought")
+            )
         elif r > 50 and r > rp:
             ev.append(Evidence(f"RSI {r:.0f} above 50 and rising: buyers in control", 1, 0.2, "rsi_up"))
         elif r < 50 and r < rp:
@@ -148,7 +155,7 @@ def volatility_analyst(row: dict) -> AnalystReport:
             ev.append(
                 Evidence(f"Close above the upper Bollinger band (%B {b:.2f}): stretched up", -1, 0.3, "overbought")
             )
-    turbulent = _ok(vr) and vr > 1.5
+    turbulent = _ok(vr) and vr > TURBULENT_VOL_RATIO
     summary_extra = f" Volatility is {'high' if turbulent else 'normal'} (7/30 ratio {vr:.2f})." if _ok(vr) else ""
     rep = _report(
         "volatility",
@@ -224,7 +231,8 @@ def volume_analyst(row: dict) -> AnalystReport:
 def sentiment_analyst(row: dict) -> AnalystReport:
     """Contrarian on crowd extremes: crowded longs pay high funding and tend to get flushed."""
     ev: list[Evidence] = []
-    f, fg, ls = row.get("funding_avg_3", row.get("funding_rate")), row.get("fear_greed"), row.get("long_short_ratio")
+    # funding_avg_3: the mean of the last three 8-hour payments, so one spike does not flip the vote
+    f, fg, ls = row.get("funding_avg_3"), row.get("fear_greed"), row.get("long_short_ratio")
     if _ok(f):
         if f > 0.0003:
             ev.append(
@@ -308,19 +316,18 @@ NEWS_MIN_SCORE = 0.15  # |3-day news score| below this is treated as no news sig
 
 
 def news_analyst(row: dict) -> AnalystReport:
-    """Reads the daily news-sentiment score (3-day average, already lagged one day)."""
-    # Score, confidence and reason all describe the same 3-day window (older tables: latest day).
-    s = row.get("news_score_3d", row.get("news_score"))
-    c = row.get("news_confidence_3d", row.get("news_confidence"))
-    reason = row.get("news_reason_3d", row.get("news_reason"))
+    """Reads the daily news-sentiment score (3-day average, already lagged one day).
+
+    Score, confidence and reason all describe the same 3-day window (market_data.attach_news).
+    """
+    s, c, reason = row.get("news_score_3d"), row.get("news_confidence_3d"), row.get("news_reason_3d")
     reason = reason if isinstance(reason, str) and reason else None
     n = row.get("news_count")
     metrics = {"news_score": s, "news_confidence": c, "news_headlines": n, "news_reason": reason}
     if not _ok(s):
-        rep = AnalystReport(
+        return AnalystReport(
             "news", "News analyst (LLM sentiment)", 0.0, 0.0, "No news score for this period - abstains.", [], metrics
         )
-        return rep
     ev = []
     if abs(s) >= NEWS_MIN_SCORE:
         why = f": {reason}" if reason else ""

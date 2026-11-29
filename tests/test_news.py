@@ -267,10 +267,10 @@ def test_the_3_day_news_average_uses_calendar_days_not_rows():
 
 
 def test_news_analyst_votes_abstains_and_ignores_neutral_news():
-    bull = news_analyst({"news_score_3d": 0.6, "news_confidence": 0.7, "news_reason": "ETF approved"})
+    bull = news_analyst({"news_score_3d": 0.6, "news_confidence_3d": 0.7, "news_reason_3d": "ETF approved"})
     assert bull.score > 0 and bull.confidence == pytest.approx(0.7) and "ETF approved" in bull.evidence[0].text
     assert news_analyst({}).confidence == 0
-    assert news_analyst({"news_score_3d": 0.05, "news_confidence": 0.9}).evidence == []
+    assert news_analyst({"news_score_3d": 0.05, "news_confidence_3d": 0.9}).evidence == []
 
 
 # --------------------------------------------------------------------------- statistics

@@ -21,35 +21,42 @@ import pandas as pd
 from src import config as project_config
 from src.agents import quant
 from src.agents.config import config_for
-from src.agents.graph import TradingAgentsGraph
+from src.agents.graph import TradingAgentsGraph, buy_and_hold
 from src.agents.market_data import WARMUP_BARS, attach_news, attach_sentiment, compute_indicators
 from src.agents.news_sentiment import best_available, load_sentiment
 from src.data import binance as binance_mod
 from src.data import update
 from src.evaluation import forward_test
+from src.modeling.walk_forward import WINDOWS as MODEL_WINDOWS
 
 logger = logging.getLogger(__name__)
 
 REPLAY_INTERVALS = ("1h", "4h", "1D")
 LIVE_INTERVALS = ("1m", "5m", "15m", "1h", "4h")
-PERIODS = {"new": None, "30d": 30, "90d": 90, "180d": 180, "365d": 365, "test": "2025-07-09"}
-BINANCE_INTERVAL = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h"}
+# "new": the candles after the frozen snapshot; "test": the models' unseen test window; else the last N days
+PERIODS = {"new": None, "30d": 30, "90d": 90, "180d": 180, "365d": 365, "test": MODEL_WINDOWS["original"][0]}
+NO_NEW_DATA_DAYS = 30  # "new" with nothing synced yet replays this many recent days instead
+MIN_SPEED, MAX_SPEED = 0.2, 500.0  # replay candles per second
+LIVE_CANDLES = 600  # candles fetched per live decision: SMA200 plus its warm-up, with room to spare
 MAX_CONSECUTIVE_ERRORS = 5
-KEEP_STATES = 600
+KEEP_STATES = 600  # full decision states kept per session for the timeline (older ones are dropped)
+QUANT_ABSTAINS = "Quant analyst abstains: the team's model is trained for 1h candles."
 
 
 def period_start(period: str, index: pd.DatetimeIndex) -> pd.Timestamp:
+    """First candle of a replay period; index is the stored candles (the "last N days" count back from its end)."""
     if period not in PERIODS:
         raise ValueError(f"period must be one of {list(PERIODS)}")
-    end = index.max()
     if period == "new":
-        return project_config.CUTOFF_DATE + pd.Timedelta("1h")
+        return project_config.CUTOFF_DATE + pd.Timedelta(project_config.BASE_INTERVAL)
     if period == "test":
-        return pd.Timestamp(PERIODS["test"], tz="UTC")
-    return end - pd.Timedelta(days=PERIODS[period])
+        return PERIODS["test"]
+    return index.max() - pd.Timedelta(days=PERIODS[period])
 
 
 def sentiment_series(live_ratio: bool = False, market=binance_mod) -> dict:
+    """Funding and Fear & Greed as synced; live sessions also try the crowd long/short ratio (Binance keeps
+    only 30 days of it, so it has no stored history)."""
     out = {"funding": update.load_funding(), "fear_greed": update.load_fear_greed(), "long_short": None}
     if live_ratio:
         try:
@@ -127,7 +134,7 @@ class TradingSession:
         if mode == "replay" and period not in PERIODS:
             raise ValueError(f"period must be one of {list(PERIODS)}")
         self.mode, self.interval, self.period = mode, interval, period
-        self.speed = min(max(float(speed), 0.2), 500.0)
+        self.speed = min(max(float(speed), MIN_SPEED), MAX_SPEED)
         self.poll_seconds = poll_seconds
         self.market = market
         self.graph = TradingAgentsGraph(config_for(interval, **(cfg or {})), interval)
@@ -217,7 +224,7 @@ class TradingSession:
 
     def _bh(self, price: float) -> float:
         g = self.graph
-        return g.cfg["initial_cash"] * (1 - g.cfg["fee"]) * price / (g.first_price or price)
+        return buy_and_hold(g.cfg["initial_cash"], g.cfg["fee"], price, g.first_price or price)
 
     def _with_news(self, ind: pd.DataFrame) -> pd.DataFrame:
         """Attach the cached daily news scores; the news analyst abstains where there are none."""
@@ -249,9 +256,9 @@ class TradingSession:
         bars = update.load_latest(self.interval).dropna(subset=["close"])
         start = period_start(self.period, bars.index)
         if self.period == "new" and (bars.index >= start).sum() < 2:
-            start = bars.index.max() - pd.Timedelta(days=30)
+            start = bars.index.max() - pd.Timedelta(days=NO_NEW_DATA_DAYS)
             self.notes.append(
-                "No new candles synced yet - showing the last 30 days instead. "
+                f"No new candles synced yet - showing the last {NO_NEW_DATA_DAYS} days instead. "
                 "Press 'Sync now' with internet access to download them."
             )
         sent = sentiment_series()
@@ -261,7 +268,7 @@ class TradingSession:
             if self.interval == "1h":
                 self.notes.append(add_quant(ind, start))
             else:
-                self.notes.append("Quant analyst abstains: the team's model is trained for 1h candles.")
+                self.notes.append(QUANT_ABSTAINS)
         seg = ind.loc[ind.index >= start]
         before = len(ind) - len(seg)
         if before < WARMUP_BARS:  # keep the first 200 candles as indicator warm-up
@@ -288,16 +295,30 @@ class TradingSession:
 
     # ------------------------------------------------------------------ live
     def _closed_candles(self) -> pd.DataFrame:
-        k = self.market.fetch_klines(BINANCE_INTERVAL[self.interval], limit=600)
+        k = self.market.fetch_klines(self.interval, limit=LIVE_CANDLES)
         now = pd.Timestamp.now(tz="UTC")
         return k[k["close_time"] < now]
 
+    def _live_indicators(self, candles: pd.DataFrame, sent: dict, quant_on: bool) -> pd.DataFrame:
+        """The indicator table of the fetched candles, with sentiment, news and (1h only) the quant model."""
+        ind = attach_sentiment(compute_indicators(candles), sent["funding"], sent["fear_greed"], sent["long_short"])
+        ind = self._with_news(ind)
+        if quant_on:
+            # The model trains on the full stored history, topped up with the candles just fetched.
+            stored = update.load_latest("1h")
+            hourly = pd.concat([stored[candles.columns], candles])
+            hourly = hourly[~hourly.index.duplicated(keep="last")].sort_index()
+            note = add_quant(ind, candles.index.max(), hourly)
+            if not self.notes or self.notes[-1] != note:
+                self.notes.append(note)
+        return ind
+
     def _run_live(self) -> None:
         errors, last_closed, sent = 0, None, None
-        step = pd.Timedelta(binance_mod.INTERVAL_STEP[BINANCE_INTERVAL[self.interval]])
+        step = pd.Timedelta(binance_mod.INTERVAL_STEP[self.interval])
         quant_on = "quant" in self.graph.cfg["analysts"] and self.interval == "1h"
         if "quant" in self.graph.cfg["analysts"] and not quant_on:
-            self.notes.append("Quant analyst abstains: the team's model is trained for 1h candles.")
+            self.notes.append(QUANT_ABSTAINS)
         while not self._stop.is_set():
             try:
                 now = pd.Timestamp.now(tz="UTC")
@@ -305,19 +326,9 @@ class TradingSession:
                     candles = self._closed_candles()
                     newest = candles.index.max()
                     if last_closed is None or newest > last_closed:
-                        if sent is None or newest.minute == 0:
+                        if sent is None or newest.minute == 0:  # sentiment changes hourly at most
                             sent = sentiment_series(live_ratio=True, market=self.market)
-                        ind = attach_sentiment(
-                            compute_indicators(candles), sent["funding"], sent["fear_greed"], sent["long_short"]
-                        )
-                        ind = self._with_news(ind)
-                        if quant_on:
-                            stored = update.load_latest("1h")
-                            hourly = pd.concat([stored[candles.columns], candles])
-                            hourly = hourly[~hourly.index.duplicated(keep="last")].sort_index()
-                            note = add_quant(ind, newest, hourly)
-                            if not self.notes or self.notes[-1] != note:
-                                self.notes.append(note)
+                        ind = self._live_indicators(candles, sent, quant_on)
                         if last_closed is None:
                             self.history = [
                                 {"timestamp": (t + step).isoformat(), "price": float(c)}
