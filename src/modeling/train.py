@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMClassifier
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import (
@@ -30,7 +29,6 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.svm import SVC
-from xgboost import XGBClassifier
 
 from src.evaluation.baselines import macro_f1
 from src.features.selection import load_selected_features
@@ -102,7 +100,11 @@ def _gradient_boosting(p: dict, rs: int):
     )
 
 
+# The boosting libraries are imported where a model is built: the dashboard imports this module (for the
+# window definitions) and must start where xgboost is not installed or LightGBM's OpenMP runtime is missing.
 def _xgboost(p: dict, rs: int):
+    from xgboost import XGBClassifier
+
     return LabelEncodedClassifier(
         XGBClassifier(
             objective="multi:softprob",
@@ -123,6 +125,8 @@ def _xgboost(p: dict, rs: int):
 
 
 def _lightgbm(p: dict, rs: int):
+    from lightgbm import LGBMClassifier
+
     return LGBMClassifier(
         class_weight="balanced",
         random_state=rs,
