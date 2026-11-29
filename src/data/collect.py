@@ -25,6 +25,8 @@ from binance.exceptions import BinanceAPIException, BinanceRequestException
 from requests.exceptions import RequestException
 
 from src import config
+from src.data.binance import klines_to_frame, to_ms
+from src.data.update import last_closed_open_time
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +45,6 @@ def make_client() -> Client:
         client.API_URL = config.DATA_API_URL
         logger.info("Using market-data mirror %s", config.DATA_API_URL)
     return client
-
-
-def _to_ms(ts: pd.Timestamp) -> int:
-    return int(ts.timestamp() * 1000)
 
 
 def _get_page_with_retry(client: Client, symbol: str, interval: str, start_ms: int, end_ms: int) -> list[list]:
@@ -77,7 +75,7 @@ def _get_page_with_retry(client: Client, symbol: str, interval: str, start_ms: i
 def fetch_klines(client: Client, symbol: str, interval: str, start: pd.Timestamp, end: pd.Timestamp) -> list[list]:
     """Paginate through [start, end] (candle open times, inclusive)."""
     step_ms = INTERVAL_MS[interval]
-    start_ms, end_ms = _to_ms(start), _to_ms(end)
+    start_ms, end_ms = to_ms(start), to_ms(end)
     rows: list[list] = []
     while start_ms <= end_ms:
         page = _get_page_with_retry(client, symbol, interval, start_ms, end_ms)
@@ -87,17 +85,6 @@ def fetch_klines(client: Client, symbol: str, interval: str, start: pd.Timestamp
         start_ms = page[-1][0] + step_ms
         logger.info("Fetched %d rows, up to %s", len(rows), pd.to_datetime(page[-1][0], unit="ms", utc=True))
     return rows
-
-
-def klines_to_frame(rows: list[list]) -> pd.DataFrame:
-    """Convert raw kline lists to a typed DataFrame indexed by UTC open time."""
-    df = pd.DataFrame(rows, columns=config.KLINE_COLUMNS).drop(columns="ignore")
-    for col in ("open_time", "close_time"):
-        df[col] = pd.to_datetime(df[col], unit="ms", utc=True)
-    float_cols = config.PRICE_COLUMNS + [c for c in config.VOLUME_COLUMNS if c != "number_of_trades"]
-    df[float_cols] = df[float_cols].astype("float64")
-    df["number_of_trades"] = df["number_of_trades"].astype("int64")
-    return df.set_index("open_time").sort_index()
 
 
 def snapshot_path(symbol: str, interval: str, start: pd.Timestamp, end: pd.Timestamp) -> Path:
@@ -133,10 +120,7 @@ def load_raw(path: Path | None = None) -> pd.DataFrame:
 
 
 def _parse_end(value: str) -> pd.Timestamp:
-    if value == "now":
-        # Last fully closed hourly candle.
-        return pd.Timestamp.now(tz="UTC").floor("h") - pd.Timedelta(hours=1)
-    return pd.Timestamp(value, tz="UTC")
+    return last_closed_open_time() if value == "now" else pd.Timestamp(value, tz="UTC")
 
 
 def main() -> None:
