@@ -5,13 +5,14 @@
 #   make news         download headlines (resumable) and freeze them
 #   make sentiment    lexicon scores; `make sentiment-llm` adds the LLM scores (needs OPENROUTER_API_KEY)
 #   make agent        agent experiments -> reports/results/agent/
+#   make forward      frozen agent on the data after the snapshot (frozen inputs)
 #   make notebooks    execute every notebook in order
 #   make all          data -> sentiment -> agent -> notebooks -> test
 
 PY ?= python
 NEWS_SOURCE ?= hn
 
-.PHONY: test lint data news sentiment sentiment-llm tune agent notebooks all
+.PHONY: test lint data news sentiment sentiment-llm tune agent forward notebooks all
 
 test:
 	$(PY) -m pytest -q
@@ -38,6 +39,9 @@ tune:
 
 agent:
 	$(PY) scripts/run_agent_evaluation.py all
+
+forward:
+	$(PY) scripts/run_forward_test.py run
 
 notebooks:
 	for nb in notebooks/0*.ipynb; do $(PY) -m jupyter nbconvert --to notebook --execute --inplace "$$nb" || exit 1; done

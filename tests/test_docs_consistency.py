@@ -157,22 +157,86 @@ def test_significance_sentence_matches_the_bootstrap(sharpe_tests: pd.DataFrame)
         )
 
 
+def next_candle_sharpe(interval: str, window: str = "test") -> float:
+    """The agent re-priced one candle after each decision, at the default fee (docs/13 §7)."""
+    s = pd.read_csv(RESULTS / "sensitivity.csv")
+    row = s[
+        (s["interval"] == interval)
+        & (s["window"] == window)
+        & (s["kind"] == "execution")
+        & (s["fee"] == 0.001)
+        & (s["slippage_bps"] == 0)
+        & (s["delay_bars"] == 1)
+    ]
+    assert len(row) == 1, interval
+    return float(row["sharpe"].iloc[0])
+
+
 def test_verdict_table_matches_metrics(
     metrics: pd.DataFrame, selected: dict[str, str], sharpe_tests: pd.DataFrame
 ) -> None:
-    rows = markdown_table(DOC13, "| Candles | Test window")
+    """A pass needs the agent above buy-and-hold under both fill timings (docs/13 §4)."""
+    rows = markdown_table(DOC13, "| Candles | Same-candle fill")
     assert [row[0] for row in rows] == list(INTERVALS)
-    for candles, verdict, significant, beats_sma in rows:
+    for candles, same, delayed, verdict, significant, beats_sma in rows:
         agent = result(metrics, candles, "test", selected[candles])["sharpe"]
         hold = result(metrics, candles, "test", "buy_and_hold")["sharpe"]
         sma = result(metrics, candles, "test", "sma200_filter")["sharpe"]
-        assert numbers(verdict) == pytest.approx([agent, hold], abs=TWO_DECIMALS), candles
-        assert ("PASS" in verdict) == (agent > hold), candles
+        late = next_candle_sharpe(candles)
+        assert numbers(same) == pytest.approx([agent, hold], abs=TWO_DECIMALS), candles
+        assert numbers(delayed) == pytest.approx([late, hold], abs=TWO_DECIMALS), candles
+        assert ("PASS" in verdict) == (agent > hold and late > hold), candles
         assert (beats_sma == "yes") == (agent > sma), candles
         if agent > hold:
             p = parse_number(re.search(rf"p = ({NUMBER})", significant).group(1))
             assert p == pytest.approx(bootstrap(sharpe_tests, candles)["p_value"], abs=TWO_DECIMALS), candles
             assert significant.startswith("no") == (p >= 0.05), candles
+
+
+def test_deflated_sharpe_table_matches_results() -> None:
+    dsr = pd.read_csv(RESULTS / "deflated_sharpe.csv")
+    for candles, *cells in markdown_table(DOC13, "| Candles | Development Sharpe"):
+        for window, (sharpe, psr, deflated) in (("development", cells[:3]), ("test", cells[3:])):
+            rows = dsr[(dsr["interval"] == candles) & (dsr["window"] == window)].set_index("trials_counted")
+            assert parse_number(sharpe) == pytest.approx(rows["sharpe"].iloc[0], abs=TWO_DECIMALS), candles
+            assert parse_number(psr) == pytest.approx(rows["psr"].iloc[0], abs=TWO_DECIMALS), candles
+            quoted = numbers(deflated)
+            expected = [rows.loc["this interval", "dsr"], rows.loc["all intervals", "dsr"]]
+            assert quoted == pytest.approx(expected, abs=TWO_DECIMALS), (candles, window)
+
+
+def test_forward_test_table_matches_results() -> None:
+    fwd = pd.read_csv(RESULTS / "forward_metrics.csv")
+    tests = pd.read_csv(RESULTS / "forward_sharpe_tests.csv")
+    rows = {row[0].strip("*"): row[1:] for row in markdown_table(DOC13, "| | 1h | 4h | 1D |")}
+
+    def metric(interval: str, strategy: str, execution: str = "same candle") -> pd.Series:
+        is_agent = strategy == "agent"
+        match = fwd["strategy"].str.startswith("agent:") if is_agent else fwd["strategy"] == strategy
+        row = fwd[(fwd["interval"] == interval) & match & (fwd["execution"] == execution)]
+        assert len(row) == 1, (interval, strategy, execution)
+        return row.iloc[0]
+
+    labels = {
+        "Agent, same-candle fill": ("agent", "same candle"),
+        "Agent, next-candle fill": ("agent", "next candle"),
+        "Buy-and-hold": ("buy_and_hold", "same candle"),
+        "SMA200 filter": ("sma200_filter", "same candle"),
+        "Cash": ("cash", "same candle"),
+    }
+    for label, (strategy, execution) in labels.items():
+        key = next(k for k in rows if k.startswith(label))
+        for interval, cell in zip(("1h", "4h", "1D"), rows[key], strict=True):
+            r = metric(interval, strategy, execution)
+            ret, sharpe = numbers(cell)
+            assert ret == pytest.approx(100 * r["total_return"], abs=ONE_DECIMAL), (label, interval)
+            assert sharpe == pytest.approx(r["sharpe"], abs=TWO_DECIMALS), (label, interval)
+    for versus, label in (("buy_and_hold", "Agent vs buy-and-hold"), ("sma200_filter", "Agent vs SMA200")):
+        key = next(k for k in rows if k.startswith(label))
+        for interval, cell in zip(("1h", "4h", "1D"), rows[key], strict=True):
+            t = tests[(tests["interval"] == interval) & (tests["versus"] == versus)].iloc[0]
+            expected = [t["sharpe_diff"], t["ci_low"], t["ci_high"], t["p_value"]]
+            assert numbers(cell) == pytest.approx(expected, abs=TWO_DECIMALS), (label, interval)
 
 
 def headline(metrics: pd.DataFrame, selected: dict[str, str], interval: str) -> tuple[str, str]:

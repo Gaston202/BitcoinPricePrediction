@@ -178,11 +178,17 @@ Git Bash: `for nb in notebooks/0*.ipynb; do jupyter nbconvert --to notebook --ex
 The frozen inputs are committed (`data/external/`), so this step only reruns the experiments:
 
 ```powershell
-python scripts/run_agent_evaluation.py all    # team selection, evaluation, ablation, sensitivity (~6 min)
-python scripts/run_agent_evaluation.py tune   # optional: the 48-point preset grid (~1.5 h)
+python scripts/run_agent_evaluation.py all        # team selection, evaluation, ablation, sensitivity, deflated Sharpe (~6 min)
+python scripts/run_agent_evaluation.py tune       # optional: the 48-point preset grid (~1.5 h)
+python scripts/run_agent_evaluation.py backbone   # optional: exploratory trend-backbone idea, development period only
+python scripts/run_forward_test.py run            # the frozen agent on the data after the snapshot (frozen inputs)
 ```
 
-macOS/Linux: `make agent` / `make tune`. Results: `reports/results/agent/*.csv`.
+macOS/Linux: `make agent` / `make tune` / `make forward`. Results: `reports/results/agent/*.csv`.
+
+The forward test's config and inputs are already frozen and committed. Freezing a new, longer window means running
+`freeze-config` (clean tree) → commit → `freeze-inputs --sync` → commit → `run`, in that order; see
+`scripts/run_forward_test.py` and `docs/13` §8.
 
 **Scoring the news with the LLM (optional).** The LLM is `nvidia/nemotron-3-ultra-550b-a55b:free` (NVIDIA Nemotron 3 Ultra) on OpenRouter (free,
 open weights).

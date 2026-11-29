@@ -5,20 +5,38 @@ An ML model trained on historical Binance OHLCV data predicts the direction of B
 An AI agent combines those predictions with news sentiment and market indicators to make
 allocation decisions, and the strategy is evaluated through a historical backtest.
 
-The project follows **CRISP-DM**. Current status (2026-11-29): **Phases 1–5 are complete**, with four modeling
-iterations and a fully evaluated trading agent. The selected direction model is **1h, binary (up/down), LightGBM, Platt-calibrated**. It beats the
-majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small: about 54% hourly
-accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. Trading performance (the
-business criterion) is the agent's job: a **hybrid multi-agent team** modelled on
-[TradingAgents](https://github.com/TauricResearch/TradingAgents) trades a $1,000 paper wallet on data kept up to date
-from Binance. An open-weights LLM only reads the daily news; every trade and risk limit is an explicit rule.
+The project follows **CRISP-DM**. Current status (2026-11-29): **Phases 1–5 are complete**, plus a forward test on
+data published after every choice was made.
 
-**Business criterion verdict:** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32)
-and 1D candles (+0.18 vs −0.34), not on 1h, and its max drawdown is −16 to −20% instead of −53%. The difference is
-not statistically significant, and a simple 200-candle moving-average filter does as well or better. Details:
-[`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md);
-news: [`docs/12`](docs/12_news_sentiment.md).
+**What was built.** An ML model predicts the direction of the next 1h candle (**binary, LightGBM, Platt-calibrated**).
+It beats the majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small:
+about 54% hourly accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. A **hybrid
+multi-agent trader** modelled on [TradingAgents](https://github.com/TauricResearch/TradingAgents) trades a $1,000
+paper wallet on data kept up to date from Binance: seven analysts (trend, momentum, volatility, volume, market
+sentiment, the LightGBM as "quant analyst", and daily news read by an open-weights LLM), a bull/bear debate, a
+trader, a risk team and a portfolio manager. Every trade and risk limit is an explicit rule.
 
+**What the selected agents actually use.** The analyst team of each candle size was chosen on the development
+period only (2023-01 → 2025-06):
+
+| Candles | Selected team | ML model (quant analyst) | News |
+|---|---|---|---|
+| 1h | trend, momentum, volatility, volume, sentiment | yes | no |
+| 4h | trend, momentum, volatility, volume, sentiment, news | no | word-list (lexicon) scores, not the LLM |
+| 1D | trend, momentum, volatility, volume | no | no |
+
+The ML model only runs in the 1h agent, which fails the business criterion, and the team that reads LLM-scored news
+ranked last on every candle size, so it was not selected. **The agent that passes is rule-based.** News has no
+predictive value on its own ([`docs/12`](docs/12_news_sentiment.md)).
+
+**Business criterion verdict:** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32),
+also when every trade is filled one candle later. On 1D candles (+0.18 vs −0.34) the pass disappears with that delay
+(−1.04), so it does not count, and 1h fails. **No difference is statistically significant**, the Deflated Sharpe
+Ratio finds no evidence of a positive true Sharpe on the test window, and **a one-line 200-candle moving-average
+filter does as well or better** in 5 of 6 out-of-sample cases. The agent's clear benefit is risk: a max drawdown of
+−16 to −20% instead of −53%. A **forward test** of the frozen configuration (2026-10-01 → 11-29, BTC −28 to −30%) is
+consistent: the agents lost 2–7%, no win over buy-and-hold is significant, and holding cash beat everything.
+Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md).
 
 > **Just want to run it?** Step-by-step commands and the full list of tools: [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
 > In short: `pip install -r requirements.txt`, then `python -m dashboard`. Tests: `make test`; the whole agent
@@ -92,7 +110,8 @@ docs/
   10_modeling_handoff.md         2026-11-18 handoff (historical)
   11_rule_based_agents.md        hybrid multi-agent trader (design, rules, bug fixes), data updater
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
-  13_agent_evaluation.md         business criterion: baselines, bootstrap tests, ablation, sensitivity
+  13_agent_evaluation.md         business criterion: baselines, bootstrap, deflated Sharpe, ablation, sensitivity,
+                                  forward test, trend-backbone experiment
 notebooks/
   01_data_collection.ipynb       source, metadata, data dictionary
   02_data_quality.ipynb          gaps, gap policy, outliers, resampling (EDA items 1, 5)
@@ -126,7 +145,9 @@ src/
   evaluation/portfolio.py        paper-wallet simulation, 7 baseline strategies, Sharpe/Sortino/drawdown,
                                   paired block-bootstrap Sharpe test
   evaluation/agent_backtest.py   windows, frozen market data, running the agent on a window
-  evaluation/agent_experiments.py preset tuning, team selection, evaluation, ablation, sensitivity
+  evaluation/agent_experiments.py preset tuning, team selection, evaluation, ablation, sensitivity, trend backbone
+  evaluation/deflated_sharpe.py  probabilistic and deflated Sharpe ratios (multiple-testing correction)
+  evaluation/forward_test.py     frozen config + frozen inputs + run on the data after the snapshot
   evaluation/news_analysis.py    does news predict returns? (Spearman, Granger, event study)
   features/short_term.py         fast indicators, candle shape, intraday-from-1h features, candidate_pool
   features/targets.py            binary / vol-scaled 3-class / triple-barrier targets

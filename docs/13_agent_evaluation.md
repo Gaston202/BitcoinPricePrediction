@@ -2,8 +2,9 @@
 
 Notebook: `notebooks/08_agent_evaluation.ipynb`. Code: `src/evaluation/portfolio.py` (paper wallet, baselines,
 metrics, bootstrap test), `src/evaluation/agent_backtest.py` (data and windows), `src/evaluation/agent_experiments.py`
-(tuning, selection, evaluation, ablation, sensitivity). Reproduce everything: `make agent`
-(= `python scripts/run_agent_evaluation.py all`, ~6 min; the preset grid `make tune` takes ~1.5 h).
+(tuning, selection, evaluation, ablation, sensitivity, deflated Sharpe), `src/evaluation/deflated_sharpe.py`,
+`src/evaluation/forward_test.py`. Reproduce everything: `make agent` (= `python scripts/run_agent_evaluation.py all`,
+~6 min; the preset grid `make tune` takes ~1.5 h); the forward test: `python scripts/run_forward_test.py run`.
 Results: `reports/results/agent/*.csv`.
 
 ## 1. Question
@@ -80,20 +81,45 @@ p = 0.39; 1D +0.52 [−1.07, +2.36], p = 0.26.
 
 ## 4. Verdict on the business criterion
 
-| Candles | Test window | Significant? | Beats SMA200? |
-|---|---|---|---|
-| 1h | **FAIL** (−1.17 vs −0.31) | — | no |
-| 4h | **PASS** (−0.05 vs −0.32) | no (p = 0.39) | no |
-| 1D | **PASS** (+0.18 vs −0.34) | no (p = 0.26) | no |
+A daily strategy decides on the close it would trade at. In practice it can only trade just before that close, so
+a result that holds only for a fill at exactly that price is not a result. **A pass therefore counts only if the
+agent beats buy-and-hold both when filled at the decision candle's close and when filled one candle later**
+(`sensitivity.csv`, 0.1% fee, no slippage; buy-and-hold is unaffected by a one-candle delay).
 
-**The criterion as written is met on 4h and 1D candles, but the evidence is weak**:
+| Candles | Same-candle fill | Next-candle fill | Verdict | Significant? | Beats SMA200? |
+|---|---|---|---|---|---|
+| 1h | −1.17 vs −0.31 | −1.24 vs −0.31 | **FAIL** | — | no |
+| 4h | −0.05 vs −0.32 | +0.05 vs −0.32 | **PASS** | no (p = 0.39) | no |
+| 1D | +0.18 vs −0.34 | −1.04 vs −0.34 | **FAIL** (passes only with same-candle fills) | no (p = 0.26) | no |
+
+**The criterion is met on 4h candles only, and the evidence is weak**:
 * In the six out-of-sample cases (2 windows × 3 candle sizes) the agent beats buy-and-hold in 3, never significantly.
 * The SMA200 filter has the higher Sharpe in 5 of the 6. The agent's edge over buy-and-hold is mostly being out of
   the market in a downtrend, which a one-line trend filter also achieves.
 * The agent's clear, measurable benefit is **risk**: a test-window max drawdown of −16% (1D) and −20% (4h) against
-  −53% for buy-and-hold, with a written reason for every trade.
+  −53 to −54% for buy-and-hold, with a written reason for every trade.
 
-## 5. Ablation (remove one part, rerun; Δ Sharpe, negative = the part helps)
+## 5. Multiple testing: the Deflated Sharpe Ratio
+
+Each selected team is the best of **52 configurations** tried on the development period for its candle size
+(48 presets + 4 teams). The best of many noisy Sharpe ratios is high by luck alone. The **Deflated Sharpe Ratio**
+(DSR, Bailey & López de Prado 2014) is the probability that the true Sharpe is above zero once that selection, the
+skew and the fat tails of the returns are accounted for. The PSR is the same probability without the selection
+correction. "All intervals" counts all 156 configurations, as if the candle size had also been picked after seeing
+the results (`deflated_sharpe.csv`).
+
+| Candles | Development Sharpe | PSR | DSR (52 / 156 trials) | Test Sharpe | PSR | DSR (52 / 156 trials) |
+|---|---|---|---|---|---|---|
+| 1h | +1.04 | 0.95 | 0.70 / 0.64 | −1.17 | 0.10 | 0.02 / 0.01 |
+| 4h | +1.85 | 1.00 | **0.98 / 0.97** | −0.05 | 0.48 | 0.25 / 0.22 |
+| 1D | +1.42 | 0.99 | 0.91 / 0.88 | +0.18 | 0.58 | 0.32 / 0.28 |
+
+* **Development period:** only the 4h Sharpe survives the selection at the usual 95% level. The 1h Sharpe (1.04) is
+  about what the best of 52 skill-less tries would reach (DSR 0.70).
+* **Test window:** no candle size shows evidence of a positive true Sharpe (DSR ≤ 0.32). The 4h pass in §4 is a
+  smaller loss than buy-and-hold, not a positive risk-adjusted return.
+
+## 6. Ablation (remove one part, rerun; Δ Sharpe, negative = the part helps)
 
 | Part | 1h dev / test | 4h dev / test | 1D dev / test | Reading |
 |---|---|---|---|---|
@@ -109,28 +135,88 @@ p = 0.39; 1D +0.52 [−1.07, +2.36], p = 0.26.
 Most analyst contributions are under ±0.4 Sharpe and change sign between the development and test periods, which is
 the size of the bootstrap noise. Only conviction smoothing helps consistently.
 
-## 6. Robustness
+## 7. Robustness
 
 * **Fees.** 4h test Sharpe goes from +0.05 (0.05% fee) to −0.44 (0.2% + 10 bp slippage); 1D from +0.21 to +0.07.
   1h is fee-bound: development Sharpe 1.04 at 0.1%, 0.51 at 0.2%.
 * **Execution delay.** Filling one candle after the decision instead of at its close: 4h −0.05 → +0.05 (robust),
-  **1D +0.18 → −1.04 (fragile)**. The 1D pass depends on same-close execution, which a daily strategy can only
-  approximate by trading just before midnight UTC.
+  **1D +0.18 → −1.04 (fragile)**. The 1D result depends on same-close execution, which a daily strategy can only
+  approximate by trading just before midnight UTC, so §4 counts it as a fail.
 * **Rule parameters** (stop 1.5–3 ATR, take-profit 3–6 ATR, thresholds ×0.75–1.25, smoothing ×0.5–2, three risk
   profiles): 4h test Sharpe ranges from −0.44 to +0.51 and 1D from −0.17 to +0.43. The chosen settings are mid-range,
   not cherry-picked, and the sign of the test result is not stable under reasonable changes.
 
-## 7. Limitations
+## 8. Forward test: the frozen agent on unseen data (2026-10-01 → 2026-11-29)
 
-* One test window of 15 months, in a falling market. A strategy that holds less BTC wins by construction; a rising
-  test market would be a harder exam.
+Every result above uses data that existed when the settings were chosen. The forward test does not: it runs the
+**frozen** configuration on the candles Binance published after the snapshot, which nobody had seen when anything
+was chosen.
+
+* **Frozen first.** The settings and the code commit were recorded in `forward_config.json` before any forward data
+  was downloaded (commit `63e5063` records code commit `c2c2015`). The inputs were frozen in the next commit
+  (`edc6e19`), the results in the one after. `run_forward_test.py run` stops if any setting differs from the record.
+* **Inputs.** 1,433 hourly candles (358 at 4h, 59 at 1D), funding, Fear & Greed, and 47 Hacker News headlines over
+  32 of the 59 days (the same thin coverage as Aug–Sep 2026), scored with the lexicon. The quant model (1h) is
+  trained on candles before 2026-10-01 only.
+* **hybrid_llm was not forward-tested:** it was not selected on any candle size, and scoring the new days with the
+  LLM would spend OpenRouter quota for a team that plays no part in the verdict.
+* **Nothing is selected or tuned here.** These results change no choice and no earlier number.
+
+BTC fell 28–30% in the window. Sharpe ratios annualized from two months are large and very noisy; read the signs
+and the returns, not the magnitudes (`forward_metrics.csv`, `forward_sharpe_tests.csv`).
+
+| | 1h | 4h | 1D |
+|---|---|---|---|
+| **Agent, same-candle fill** (return / Sharpe) | −6.6% / −2.82 | −3.6% / −2.20 | −5.6% / −2.67 |
+| Agent, next-candle fill | −5.2% / −2.14 | −2.3% / −1.39 | −5.0% / −2.34 |
+| Buy-and-hold | −28.1% / −4.14 | −28.5% / −4.52 | −30.1% / −5.67 |
+| SMA200 filter | −15.8% / −5.93 | −8.2% / −3.38 | −16.0% / −3.62 |
+| Cash | 0.0% / 0.00 | 0.0% / 0.00 | 0.0% / 0.00 |
+| Agent max drawdown (buy-and-hold) | −8.5% (−35.7%) | −6.6% (−34.4%) | −7.4% (−31.9%) |
+| Agent vs buy-and-hold: Δ Sharpe [95% CI], p | +1.32 [−2.49, +5.67], p = 0.27 | +2.32 [−3.99, +8.54], p = 0.24 | +3.01 [−0.68, +7.33], p = 0.06 |
+| Agent vs SMA200: Δ Sharpe [95% CI], p | +3.11 [+0.24, +7.08], p = 0.01 | +1.18 [−2.53, +4.91], p = 0.34 | +0.95 [−1.23, +4.17], p = 0.23 |
+
+**Reading:**
+* The frozen agent beats buy-and-hold on every candle size, with both fill timings, and also beats the SMA200
+  filter. **No win over buy-and-hold is significant.** The one p-value below 0.05 (1h vs SMA200) is 1 of 6 tests.
+* It is again a **falling market**, so holding less BTC wins by construction: the agents held 13–31% BTC on
+  average, and **cash beat every strategy**.
+* On 1h, following the ML model alone had a higher Sharpe than the agent (−1.76 vs −2.82) but a bigger loss
+  (−10.1% vs −6.6%).
+* Two months is far too short to confirm or reject the test-window verdict; it is consistent with it.
+
+## 9. Exploratory: the SMA200 filter as the backbone (development period only)
+
+*Exploratory, not used for the verdict.* §11 #1 proposed letting the SMA200 filter decide whether to hold BTC
+and the agent size the position inside an uptrend. It was tried **on the development period only**, so it touches
+neither the test window nor the forward test, and the selected configuration is unchanged
+(`trend_backbone_dev.csv`). Target BTC share = 0 below the SMA200, else floor + (1 − floor) × the agent's target.
+
+| Candles | Agent alone | SMA200 filter alone | Backbone, floor 0% | Backbone, floor 50% |
+|---|---|---|---|---|
+| 1h | 1.04 (−25%) | 0.71 (−44%) | 1.02 (−25%) | 0.85 (−31%) |
+| 4h | 1.85 (−15%) | 1.62 (−27%) | 1.83 (−13%) | 1.80 (−20%) |
+| 1D | 1.42 (−19%) | 1.27 (−32%) | 1.40 (−17%) | 1.33 (−23%) |
+
+Sharpe (max drawdown), development period. **The idea is not supported:** neither variant beats the agent alone
+on any candle size. The 0% floor trims the drawdown by 2–3 points on 4h and 1D at almost the same Sharpe; the 50% floor raises the
+return (4h: +238% vs +135%) at a lower Sharpe. It is not worth a test-window run.
+
+## 10. Limitations
+
+* One test window of 15 months and a forward window of 2 months, both in falling markets. A strategy that holds less
+  BTC wins by construction; a rising market would be a harder exam.
+* After the multiple-testing correction, only the 4h development Sharpe is distinguishable from selection luck (§5),
+  and no test-window Sharpe is.
 * The team selection (4h `hybrid_lexicon` over `core`) did not carry over to the test window (−0.05 vs +0.33):
   with these sample sizes, development Sharpe ranks are noisy. Fewer choices would be more honest than more tuning.
 * News is from one tech-leaning source, with no predictive value on its own ([docs/12](12_news_sentiment.md)).
-* No shorting, no leverage, no funding cost; fills at the candle close with fixed fees.
+* No shorting, no leverage, no funding cost; fills at the candle close (or one candle later) with fixed fees.
 
-## 8. What would make the agent better (future work)
+## 11. What would make the agent better (future work)
 
-1. Make the trend filter the backbone and let the other analysts only scale the position *inside* an uptrend.
+1. ~~Make the trend filter the backbone~~ tried on the development period (§9): no Sharpe gain. Simpler agents
+   with fewer tuned choices are the more promising direction.
 2. Evaluate on more out-of-sample history with walk-forward re-tuning (e.g. yearly), not one split.
-3. Execute 1D decisions at a fixed time before the close, and model that delay in the backtest.
+3. Keep the forward test running: rerun `run_forward_test.py` on a longer window with the same frozen config.
+4. Execute 1D decisions at a fixed time before the close, and model that delay in the backtest.
