@@ -112,14 +112,17 @@ def row_headline(row: dict) -> str:
     """One plain sentence per candle size, decided by the numbers so it stays true if the results change."""
     late = ONE_CANDLE.get(row["interval"], "candle")
     same_ok = row["agent_sharpe"] > row["bh_sharpe"]
-    next_ok = row["next_candle_sharpe"] is not None and row["next_candle_sharpe"] > row["bh_sharpe"]
+    if row["next_candle_sharpe"] is None:
+        verdict = "Beats" if same_ok else "Does not beat"
+        return f"{verdict} buy-and-hold at the decision price; the late-fill result is missing, so it cannot pass."
+    next_ok = row["next_candle_sharpe"] > row["bh_sharpe"]
     if row["passed"]:
         return f"Beats buy-and-hold even when every trade fills one {late} late." + _p_text(row["p_value"])
     if same_ok and not next_ok:
         return f"Beats buy-and-hold only if each trade fills at the decision price; fails if it fills one {late} later."
     if next_ok:
         return "Beats buy-and-hold only when trades fill late, so it does not count as a pass."
-    return f"Lower Sharpe ratio than buy-and-hold after 0.1% fees on {row['trades']} trades."
+    return f"Lower Sharpe ratio than buy-and-hold after {DEFAULT_FEE:.1%} fees on {row['trades']} trades."
 
 
 def _loss(fraction: float) -> str:
@@ -145,7 +148,12 @@ def overall_headline(rows: list[dict]) -> dict[str, str]:
         title = f"Passes on {_names([r['interval'] for r in passed])} candles only"
     if passed:
         significant = [r for r in passed if r["p_value"] is not None and r["p_value"] < SIGNIFICANT]
-        title += ", and significantly." if len(significant) == len(passed) else ", and not significantly."
+        if len(significant) == len(passed):
+            title += ", and significantly."
+        elif not significant:
+            title += ", and not significantly."
+        else:
+            title += f"; significantly on {_names([r['interval'] for r in significant])} only."
     focus = passed or rows
     safer = [r for r in focus if r["agent_max_dd"] > r["bh_max_dd"]]
     detail = []

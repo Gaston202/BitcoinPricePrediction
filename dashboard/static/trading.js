@@ -112,10 +112,11 @@ function timelineItem(r) {
   /* A candle that neither trades nor changes the rating is routine: hidden unless "Every candle" is chosen. */
   const routine = r.action === "HOLD" && r.is_decision && r.rating === T.lastRating;
   if (r.is_decision) T.lastRating = r.rating;
-  return `<li${routine ? ' class="routine"' : ""}><button type="button" class="tl-head" data-i="${r.i}" aria-expanded="false">
-      <span class="num">${withTime() ? fmt.dateTime(r.timestamp) : fmt.date(r.timestamp)}</span>
-      ${what}<span class="action">${esc(r.action)}</span><span class="num">BTC ${shares}</span>
-      <span class="reason">${esc(r.reason)}</span></button><div class="tl-body" hidden></div></li>`;
+  const cells = `<span class="num">${withTime() ? fmt.dateTime(r.timestamp) : fmt.date(r.timestamp)}</span>
+      ${what}<span class="action">${esc(r.action)}</span><span class="num">BTC ${shares}</span><span class="reason">${esc(r.reason)}</span>`;
+  if (!r.is_decision) return `<li><div class="tl-head static">${cells}</div></li>`;
+  return `<li${routine ? ' class="routine"' : ""}><button type="button" class="tl-head" data-i="${r.i}" aria-expanded="false">${cells}</button>
+    <div class="tl-body" hidden></div></li>`;
 }
 
 function addToTimeline(recs) {
@@ -125,7 +126,10 @@ function addToTimeline(recs) {
   if (empty) empty.remove();
   $("#timeline").insertAdjacentHTML("afterbegin", items.map(timelineItem).reverse().join(""));
   const list = $("#timeline");
-  while (list.children.length > MAX_TIMELINE) list.lastElementChild.remove();
+  while (list.children.length > MAX_TIMELINE) {
+    const routine = list.querySelectorAll("li.routine");
+    (routine.length ? routine[routine.length - 1] : list.lastElementChild).remove();
+  }
 }
 
 async function toggleDecision(head) {
@@ -309,7 +313,7 @@ function initTrading() {
   $("#stopBtn").addEventListener("click", stopSession);
   $$('input[name="timelineView"]').forEach((el) => el.addEventListener("change", () =>
     $("#timeline").classList.toggle("changes-only", $("#tlChanges").checked)));
-  $("#timeline").addEventListener("click", (e) => { const head = e.target.closest(".tl-head"); if (head) toggleDecision(head); });
+  $("#timeline").addEventListener("click", (e) => { const head = e.target.closest("button.tl-head"); if (head) toggleDecision(head); });
   getJSON("/api/agents/config").then((cfg) => { sessionNews = cfg.news || null; renderNewsNote(); }).catch(() => {});
   syncControls();
   rebuildTradingCharts(false);

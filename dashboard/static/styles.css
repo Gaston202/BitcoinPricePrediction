@@ -377,6 +377,7 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
   width: 100%; padding: var(--s1) var(--s1); background: none; border: 0; text-align: left; cursor: pointer;
 }
 .tl-head:hover { background: var(--surface-2); }
+.tl-head.static, .tl-head.static:hover { cursor: default; background: none; }
 .tl-head[aria-expanded="true"] { background: var(--surface-2); }
 .tl-head .reason { color: var(--ink-2); font-size: var(--fs-sm); }
 .action { font-weight: 600; }

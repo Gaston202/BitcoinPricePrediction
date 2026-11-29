@@ -6,15 +6,16 @@ const charts = {};
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const large = () => document.documentElement.dataset.size === "large";
 
-function palette() {
-  return {
+/* The token colors, read once per theme or size change (applyChartDefaults), not on every draw. */
+let cachedPalette = null;
+const palette = () => cachedPalette;
+
+function applyChartDefaults() {
+  cachedPalette = {
     ink: token("--ink"), ink2: token("--ink-2"), muted: token("--ink-muted"), grid: token("--grid"),
     surface: token("--surface"), band: token("--band"),
     s1: token("--series-1"), s2: token("--series-2"), s3: token("--series-3"),
   };
-}
-
-function applyChartDefaults() {
   const c = palette();
   Object.assign(Chart.defaults, { color: c.ink2, borderColor: c.grid, animation: false });
   Chart.defaults.font.family = token("--font");
@@ -61,7 +62,11 @@ Chart.register({
       if (x1 <= x0 || y1 <= y0) continue;
       ctx.fillStyle = palette().band;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      if (b.label) { ctx.fillStyle = palette().ink2; ctx.textAlign = "right"; ctx.fillText(b.label, x1 - 6, y0 + 14); }
+      if (b.label && ctx.measureText(b.label).width + 12 <= x1 - x0) {
+        ctx.fillStyle = palette().ink2;
+        ctx.textAlign = "right";
+        ctx.fillText(b.label, x1 - 6, y0 + 14);
+      }
     }
     ctx.restore();
   },

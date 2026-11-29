@@ -99,7 +99,7 @@ def _row(interval="4h", same=0.1, late=0.1, hold=-0.3, p=0.39, dd=-0.2, bh_dd=-0
         "beats_sma": beats_sma,
         "trades": trades,
     }
-    row["passed"] = robust_business_criterion_met(same, late, hold)
+    row["passed"] = late is not None and robust_business_criterion_met(same, late, hold)  # as verdict_rows does
     return row
 
 
@@ -108,7 +108,12 @@ def test_each_verdict_sentence_matches_its_numbers():
     assert "Not statistically significant (p = 0.39)" in results.row_headline(_row())
     assert "Significant (p = 0.01)" in results.row_headline(_row(p=0.01))
     assert "fails if it fills one day later" in results.row_headline(_row("1D", late=-1.0))
-    assert "262 trades" in results.row_headline(_row("1h", same=-1.2, late=-1.2, trades=262))
+    assert "0.1% fees on 262 trades" in results.row_headline(_row("1h", same=-1.2, late=-1.2, trades=262))
+
+
+def test_a_missing_late_fill_result_is_not_reported_as_a_failure():
+    sentence = results.row_headline(_row("1D", late=None))
+    assert "late-fill result is missing" in sentence and "fails if" not in sentence
 
 
 def test_the_headline_leads_with_the_verdict_and_its_qualifiers():
@@ -118,6 +123,8 @@ def test_the_headline_leads_with_the_verdict_and_its_qualifiers():
     assert "−20% vs −50%" in head["detail"] and "200-candle average" in head["detail"]
     assert results.overall_headline([_row(same=-1, late=-1)])["title"] == "Fails on every candle size."
     assert "SMA200" not in results.overall_headline([_row(beats_sma=True)])["detail"]
+    mixed = results.overall_headline([_row("1h", p=0.01), _row("4h")])["title"]
+    assert mixed == "Passes on every candle size; significantly on 1-hour only."
 
 
 def test_the_committed_results_give_the_documented_verdict():
@@ -156,11 +163,24 @@ def test_now_summary_gives_the_strongest_confident_reason():
             _report("momentum", 0.2, 0.5, "RSI rising"),
         ],
     }
-    now = now_summary(state, "hybrid_lexicon")
+    now = now_summary(state, "hybrid_lexicon", -0.76)
     assert now["why"] == "Price below its average; bears lead the debate (\u22120.76)."
     assert (now["rating"], now["btc_share"], now["team_label"]) == ("Sell", 0.0, "Rules + sentiment + news (word list)")
-    state["plan"]["conviction"] = 0.01
-    assert "the debate is balanced" in now_summary(state, "core")["why"]
+    # the debate is described by the smoothed conviction the rating comes from, not the last raw value
+    assert "the debate is balanced" in now_summary(state, "core", 0.01)["why"]
+    assert "bears lead" in now_summary({**state, "plan": {**state["plan"], "conviction": 0.3}}, "core", -0.5)["why"]
+
+
+def test_an_analyst_that_does_not_lean_is_never_the_reason():
+    from src.agents.overview import now_summary
+
+    state = {
+        "timestamp": "2026-11-29T12:00:00+00:00",
+        "plan": {"rating": "Hold", "conviction": 0.0},
+        "decision": {"target_exposure": 0.5},
+        "reports": [_report("quant", 0.0, 0.1, "too close to a coin flip - no vote")],
+    }
+    assert now_summary(state, "core", 0.0)["why"] == "No analyst has a signal; the debate is balanced."
 
 
 def test_freshness_flags_stale_inputs_in_plain_words():
@@ -174,6 +194,20 @@ def test_freshness_flags_stale_inputs_in_plain_words():
     assert "Stale since 26 Nov 2026" in items[-1]["note"]
     old_prices = freshness(now - pd.Timedelta("5h"), now, news, {}, now)
     assert old_prices[0]["state"] == "stale" and len(old_prices) == 2  # no news team: no news row
+
+
+def test_freshness_ages_after_the_overview_was_built():
+    from src.agents.overview import current_freshness
+
+    built = {
+        "data": {"last": "2026-11-29T17:00:00+00:00", "fear_greed_last": "2026-11-29T00:00:00+00:00"},
+        "teams": {"1D": {"team": "core"}},
+        "news": {},
+    }
+    soon = current_freshness(built, pd.Timestamp("2026-11-29 18:00", tz="UTC"))
+    later = current_freshness(built, pd.Timestamp("2026-11-30 06:00", tz="UTC"))
+    assert [i["state"] for i in soon] == ["ok", "ok"]
+    assert [i["state"] for i in later] == ["stale", "ok"]  # prices: 13 h old; the daily index: 30 h
 
 
 def test_figures_have_plain_sections_and_the_key_figures_flagged():

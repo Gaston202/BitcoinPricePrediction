@@ -178,16 +178,16 @@ def _main_point(summary: str) -> str:
     return point[:1].upper() + point[1:]
 
 
-def now_summary(state: dict, team: str) -> dict:
+def now_summary(state: dict, team: str, conviction: float) -> dict:
     """The agent's current position in one line: its rating, BTC share and the strongest reason.
 
     The reason is the main point of the analyst with the largest confident score, plus which side leads the
-    bull/bear debate, so a jury can read why without opening the pipeline.
+    bull/bear debate, so a jury can read why without opening the pipeline. `conviction` is the smoothed
+    conviction the rating is made from (the last candle's raw value can point the other way).
     """
     plan, decision = state["plan"], state["decision"]
-    voting = [r for r in state["reports"] if r["confidence"] > 0]
-    strongest = max(voting, key=lambda r: abs(r["score"]) * r["confidence"], default=None)
-    conviction = plan["conviction"]
+    leaning = [r for r in state["reports"] if abs(r["score"]) * r["confidence"] > 0]
+    strongest = max(leaning, key=lambda r: abs(r["score"]) * r["confidence"], default=None)
     debate = (
         "the debate is balanced"
         if abs(conviction) < BALANCED_DEBATE
@@ -202,6 +202,17 @@ def now_summary(state: dict, team: str) -> dict:
         "team": team,
         "team_label": TEAM_LABELS.get(team, team),
     }
+
+
+def current_freshness(overview: dict, now: pd.Timestamp | None = None) -> list[dict]:
+    """Freshness of a built overview, aged to `now`: the overview is rebuilt only when new candles arrive,
+    so a value computed at build time would keep saying "fresh" after the data stops coming."""
+    data = overview["data"]
+    fear_greed_last = pd.Timestamp(data["fear_greed_last"]) if data.get("fear_greed_last") else None
+    teams = {iv: t["team"] for iv, t in overview["teams"].items()}
+    return freshness(
+        pd.Timestamp(data["last"]), fear_greed_last, overview["news"], teams, now or pd.Timestamp.now(tz="UTC")
+    )
 
 
 def _age_hours(last: pd.Timestamp, now: pd.Timestamp) -> float:
@@ -296,10 +307,10 @@ def build_overview() -> dict[str, Any]:
             "first": hourly.index.min().isoformat(),
             "last": last_candle.isoformat(),
             "new_candles": int((hourly.index > config.CUTOFF_DATE).sum()),  # the one count the header shows
+            "fear_greed_last": fear_greed_last.isoformat() if fear_greed_last is not None else None,
             "last_price": float(last["close"].iloc[-1]),
             "change_24h_pct": float((last["close"].iloc[-1] / day_ago - 1) * 100) if day_ago else None,
         },
-        "freshness": freshness(last_candle, fear_greed_last, news, teams, pd.Timestamp.now(tz="UTC")),
         "teams": {
             iv: {
                 "team": team,
@@ -313,7 +324,7 @@ def build_overview() -> dict[str, Any]:
         "price": _series(close_d),
         "fear_greed": _series(sent["fear_greed"], 0),
         "backtests": rows,
-        "now": now_summary(now_state, teams["4h"]) if now_state else None,
+        "now": now_summary(now_state, teams["4h"], graph.smoothed) if now_state else None,
         "agent_now": now_state,
         "figures": figures(),
     }

@@ -24,7 +24,7 @@ from dashboard.results import evaluation_summary
 from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
-from src.agents.overview import build_overview, news_status
+from src.agents.overview import build_overview, current_freshness, news_status
 from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession
 from src.data import binance, update
 
@@ -122,7 +122,10 @@ def index() -> FileResponse:
 
 @app.get("/api/overview")
 def overview() -> JSONResponse:
-    return ok(_overview)
+    snapshot = _overview  # one read: a rebuild may swap it meanwhile
+    if snapshot.get("status") != "ready":
+        return ok(snapshot)
+    return ok({**snapshot, "freshness": current_freshness(snapshot)})
 
 
 @app.post("/api/overview/refresh")
