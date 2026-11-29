@@ -106,6 +106,8 @@ def test_dashboard_api_smoke():
         bad = client.post("/api/session/start", json={"mode": "replay", "interval": "1m"})
         assert bad.status_code == 400
         assert client.post("/api/session/start", json={"analysts": []}).status_code == 422
+        other = {"X-Visitor": "another-visitor-0001"}
+        assert client.get("/api/session/state", headers=other).json() == {"status": "idle"}  # not the shared one
 
 
 def test_market_price_is_a_503_when_binance_is_unreachable(monkeypatch):
@@ -147,3 +149,52 @@ def test_a_read_only_server_refuses_to_sync(monkeypatch):
     with TestClient(dash.app) as client:
         assert client.post("/api/data/sync").status_code == 403
         assert client.get("/api/data/status").json()["sync_allowed"] is False
+
+
+class _FakeSession:
+    def __init__(self, name: str) -> None:
+        self.name, self.stopped = name, False
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+def test_each_visitor_keeps_their_own_session():
+    """One visitor starting or stopping a replay never touches another visitor's session."""
+    from dashboard.app import Sessions
+
+    sessions = Sessions(limit=3)
+    a = sessions.replace("visitor-a", lambda: _FakeSession("a 1h"))
+    b = sessions.replace("visitor-b", lambda: _FakeSession("b 4h"))
+    assert sessions.get("visitor-a") is a and sessions.get("visitor-b") is b and not a.stopped
+    a2 = sessions.replace("visitor-a", lambda: _FakeSession("a 4h"))  # a restarts: only a's old session stops
+    assert a.stopped and not b.stopped and sessions.get("visitor-a") is a2
+
+
+def test_past_the_cap_the_least_recently_polled_session_closes():
+    from dashboard.app import Sessions
+
+    sessions = Sessions(limit=2)
+    old = sessions.replace("visitor-a", lambda: _FakeSession("a"))
+    sessions.replace("visitor-b", lambda: _FakeSession("b"))
+    sessions.get("visitor-a")  # a polls, so b is now the least recently used
+    sessions.replace("visitor-c", lambda: _FakeSession("c"))
+    assert sessions.get("visitor-b") is None and sessions.get("visitor-a") is old and not old.stopped
+
+
+def test_a_visitor_id_must_look_like_one():
+    from dashboard.app import SHARED_VISITOR, visitor_id
+
+    assert visitor_id("3f2b9c1e-0d4a-4b7e-9a51-2c6f8e0b1d37") == "3f2b9c1e-0d4a-4b7e-9a51-2c6f8e0b1d37"
+    assert visitor_id(None) == visitor_id("x;rm") == visitor_id("a" * 65) == SHARED_VISITOR
+
+
+def test_a_new_session_starts_with_the_selected_team_and_no_quant_model():
+    from dashboard.results import default_teams
+    from src.evaluation.agent_experiments import load_selection
+
+    teams = default_teams(("1m", "1h", "4h", "1D"))
+    for iv, name in load_selection()["team"].items():
+        assert teams[iv]["team"] == name and teams[iv]["selected"]
+        assert "quant" not in teams[iv]["analysts"]  # so the default demo never trains the LightGBM model
+    assert teams["1m"] == {**teams["1m"], "team": "core", "selected": False}

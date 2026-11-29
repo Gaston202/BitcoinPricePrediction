@@ -7,8 +7,19 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 /* fetch + JSON with the HTTP status checked: a 500 page must not be parsed as data. */
-async function getJSON(url, opts) {
-  const r = await fetch(url, opts);
+/* A random id per browser tab: the server keeps one trading session per id, so visitors never share one. It
+   survives a reload (sessionStorage), which lets the page pick up its own running session. */
+const VISITOR = (() => {
+  const fresh = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+  try {
+    const id = sessionStorage.getItem("visitor") || fresh();
+    sessionStorage.setItem("visitor", id);
+    return id;
+  } catch (e) { return fresh(); }
+})();
+
+async function getJSON(url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-Visitor": VISITOR } });
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }

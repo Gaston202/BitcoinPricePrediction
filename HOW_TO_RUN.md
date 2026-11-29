@@ -253,12 +253,17 @@ What happens on Render:
   (`data/external/forward/`) is copied into `data/live/` in the background, from committed files.
 - **Nothing important lives on Render's disk.** It is wiped at every restart and sleep; everything is rebuilt
   from the repository on the next start. Trading sessions live in memory and end with the instance.
-- **The quant analyst trains only when someone starts a 1-hour session** (about 10 seconds the first time).
+- **A new session starts with the team selected for its candle size** (4h by default: rules + sentiment + news
+  scored by the word list). None of the selected teams uses the quant analyst, so its model trains only when a
+  visitor ticks it under **More settings** and starts a 1-hour session (about 10 seconds the first time).
   If LightGBM cannot load on the server (it needs the OpenMP runtime, `libgomp`), the app runs anyway and
   the session notes say "quant analyst off: LightGBM could not be loaded on this server".
-- **Memory**, measured in a Linux container capped at 512 MB: about 300 MB idle and about 330 MB after a 1-hour
-  replay with the quant model. All visitors share one trading session (a new **Start** replaces the running
-  one), so visitors do not add up.
+- **Each visitor has their own trading session** (one per browser tab): one visitor's **Start** or **Stop** never
+  touches another's. At most `BTC_MAX_SESSIONS` (3) run at once; past that, the one polled least recently is
+  closed, and its visitor sees an idle Trading tab.
+- **Memory**: about 300 MB idle. Three visitors replaying the longest period at once with the default teams
+  peaked at about 350 MB; with the quant analyst ticked on 1 hour it peaked at about 480 MB, close to the
+  512 MB limit.
 
 Do this only after you agree to make the dashboard public.
 
@@ -282,6 +287,7 @@ Environment variables (all optional: the Blueprint sets the first two, and nothi
 | `BTC_SYNC` | `0` | `1` downloads new Binance candles in the background every `BTC_SYNC_EVERY` seconds. They are lost at the next restart. |
 | `BTC_ALLOW_SYNC` | `0` | `1` shows **Sync now** to every visitor, so anyone could change the data everybody sees |
 | `BTC_SYNC_EVERY` | not set (300) | seconds between background syncs when `BTC_SYNC=1` |
+| `BTC_MAX_SESSIONS` | not set (3) | trading sessions kept at once, one per visitor; lower it if memory runs short |
 | `PORT` | set by Render | never set it yourself |
 
 **The 15-minute sleep.** A free service sleeps after 15 minutes without a request. The next visit wakes it,
@@ -334,8 +340,8 @@ Do this only after you agree to make the dashboard public.
 4. The Space builds the image (a few minutes) and the first page load takes about 20 s. Check the
    **Overview** verdict and a Replay, then switch the Space to **Public** in its settings.
 
-Known limits of the public demo: all visitors share one trading session (a new **Start** replaces the running
-one), and **Live** mode needs Binance, which may refuse requests from the Space's servers (HTTP 451). Replay
+Known limits of the public demo: at most `BTC_MAX_SESSIONS` visitors (3) have a trading session at once (past
+that, the least recently polled one is closed), and **Live** mode needs Binance, which may refuse requests from the Space's servers (HTTP 451). Replay
 is unaffected.
 
 ## 13. Troubleshooting

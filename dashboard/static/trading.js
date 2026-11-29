@@ -253,16 +253,22 @@ function syncControls() {
   $("#interval").value = INTERVALS[mode].some(([v]) => v === prev) ? prev : mode === "live" ? "5m" : "4h";
   $("#periodField").hidden = mode === "live";
   $("#speedField").hidden = mode === "live";
-  const iv = $("#interval").value;
+  const iv = $("#interval").value, team = defaultTeams[iv];
+  if (team && iv !== lastTeamInterval) {  /* a new candle size starts from its team; ticks made since are kept */
+    $$("#analystChecks input").forEach((el) => { el.checked = team.analysts.includes(el.value); });
+    lastTeamInterval = iv;
+    renderNewsNote();
+  }
   $("#presetHint").textContent = [
+    team ? (team.selected ? `Ticked: the team selected for this candle size (${team.label}).` : `Ticked: ${team.label} (no team was selected for this candle size).`) : "",
     ["1m", "5m", "15m", "1h"].includes(iv) ? "Short candles flip often: in the backtests, 1-hour candles lost to fees." : "",
     iv !== "1h" ? "The quant analyst abstains: its model is trained on 1-hour candles." : "",
-    "These defaults are not the selected teams; the Overview lists the team chosen for each candle size.",
   ].filter(Boolean).join(" ");
 }
 
 /* The news analyst reads cached daily scores: say which, and when they stop, before a session starts. */
 let sessionNews = null;
+let defaultTeams = {}, lastTeamInterval = null;  /* interval -> {team, label, analysts, selected}, from the API */
 function renderNewsNote() {
   const on = !!$('#analystChecks input[value="news"]:checked');
   const n = sessionNews, el = $("#newsNote");
@@ -302,7 +308,7 @@ async function stopSession() {
 }
 
 function initTrading() {
-  $("#analystChecks").innerHTML = Object.entries(ANALYSTS).map(([k, v]) => `<label><input type="checkbox" value="${k}" checked> ${v}</label>`).join("");
+  $("#analystChecks").innerHTML = Object.entries(ANALYSTS).map(([k, v]) => `<label><input type="checkbox" value="${k}"> ${v}</label>`).join("");
   $("#modeInfo").innerHTML = info("Replay trades stored Binance candles and works offline. Live reads the real Binance price and decides each time a candle closes.", "Mode");
   $("#convictionInfo").innerHTML = info("Bull strength minus bear strength, from −1 to +1. The shaded bands are the rating thresholds.", "Balance");
   $$('input[name="mode"]').forEach((el) => el.addEventListener("change", syncControls));
@@ -314,7 +320,11 @@ function initTrading() {
   $$('input[name="timelineView"]').forEach((el) => el.addEventListener("change", () =>
     $("#timeline").classList.toggle("changes-only", $("#tlChanges").checked)));
   $("#timeline").addEventListener("click", (e) => { const head = e.target.closest("button.tl-head"); if (head) toggleDecision(head); });
-  getJSON("/api/agents/config").then((cfg) => { sessionNews = cfg.news || null; renderNewsNote(); }).catch(() => {});
+  getJSON("/api/agents/config").then((cfg) => {
+    sessionNews = cfg.news || null;
+    defaultTeams = cfg.default_teams || {};
+    syncControls();
+  }).catch(() => {});
   syncControls();
   rebuildTradingCharts(false);
   renderStats({ equity: 1000, vs_bh_pct: 0, exposure: 0, price: null, n_trades: 0, fees_paid: 0, max_drawdown_pct: 0 });

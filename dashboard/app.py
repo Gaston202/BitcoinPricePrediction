@@ -9,18 +9,20 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from dashboard.results import evaluation_summary
+from dashboard.results import default_teams, evaluation_summary
 from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
@@ -114,8 +116,53 @@ def _rebuild_overview() -> None:
 
 updater = update.BackgroundUpdater(every=SYNC_EVERY)
 updater.on_new_data(lambda _status: _rebuild_overview())
-_session: TradingSession | None = None
-_session_lock = threading.Lock()
+# One trading session per visitor (browser tab), so two people never stop or replace each other's session. Each
+# session holds its candles and decisions in memory: past the cap, the one polled least recently is closed.
+MAX_SESSIONS = int(os.getenv("BTC_MAX_SESSIONS", "3"))
+SHARED_VISITOR = "shared"  # requests without a visitor id (scripts, curl, the tests) share one session
+VISITOR_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+class Sessions:
+    """visitor id -> TradingSession, least recently used first."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._by_visitor: OrderedDict[str, TradingSession] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, visitor: str) -> TradingSession | None:
+        with self._lock:
+            session = self._by_visitor.get(visitor)
+            if session is not None:
+                self._by_visitor.move_to_end(visitor)
+            return session
+
+    def replace(self, visitor: str, make) -> TradingSession:
+        """Stop the visitor's old session, close the least recently used ones past the cap, start a new one."""
+        with self._lock:
+            old = self._by_visitor.pop(visitor, None)
+            if old is not None:
+                old.stop()
+            while len(self._by_visitor) >= self.limit:
+                _visitor, evicted = self._by_visitor.popitem(last=False)
+                evicted.stop()
+            session = make()
+            self._by_visitor[visitor] = session
+            return session
+
+    def stop_all(self) -> None:
+        with self._lock:
+            for session in self._by_visitor.values():
+                session.stop()
+
+
+_sessions = Sessions(MAX_SESSIONS)
+
+
+def visitor_id(x_visitor: str | None = Header(default=None)) -> str:
+    """The page sends a random id per browser tab; anything else falls back to the shared session."""
+    return x_visitor if x_visitor and VISITOR_ID.fullmatch(x_visitor) else SHARED_VISITOR
 
 
 def _startup() -> None:
@@ -133,8 +180,7 @@ async def lifespan(_app: FastAPI):
     threading.Thread(target=_startup, daemon=True).start()
     yield
     updater.stop()
-    if _session is not None:
-        _session.stop()
+    _sessions.stop_all()
 
 
 app = FastAPI(title="BTC Multi-Agent Trader", lifespan=lifespan)
@@ -213,6 +259,7 @@ def agents_config() -> JSONResponse:
         {
             "news": news_status(scores, scorer, last_candle),
             "defaults": DEFAULT_CONFIG,
+            "default_teams": default_teams(REPLAY_INTERVALS + LIVE_INTERVALS),
             "interval_presets": INTERVAL_PRESETS,
             "replay_intervals": REPLAY_INTERVALS,
             "live_intervals": LIVE_INTERVALS,
@@ -222,47 +269,46 @@ def agents_config() -> JSONResponse:
 
 
 @app.post("/api/session/start")
-def start_session(req: StartRequest) -> JSONResponse:
-    global _session
+def start_session(req: StartRequest, x_visitor: str | None = Header(default=None)) -> JSONResponse:
     if not _data_ready.wait(DATA_READY_TIMEOUT):
         raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
-    with _session_lock:
-        if _session is not None:
-            _session.stop()
-        cfg = {
-            "initial_cash": req.initial_cash,
-            "risk_profile": req.risk_profile,
-            "analysts": list(req.analysts),
-            "max_debate_rounds": req.max_debate_rounds,
-            "max_risk_rounds": req.max_risk_rounds,
-        }
-        try:
-            _session = TradingSession(
-                mode=req.mode, interval=req.interval, period=req.period, speed=req.speed, cfg=cfg
-            ).start()
-        except (ValueError, KeyError) as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return ok(_session.snapshot())
+    cfg = {
+        "initial_cash": req.initial_cash,
+        "risk_profile": req.risk_profile,
+        "analysts": list(req.analysts),
+        "max_debate_rounds": req.max_debate_rounds,
+        "max_risk_rounds": req.max_risk_rounds,
+    }
+
+    def make() -> TradingSession:
+        return TradingSession(mode=req.mode, interval=req.interval, period=req.period, speed=req.speed, cfg=cfg).start()
+
+    try:
+        session = _sessions.replace(visitor_id(x_visitor), make)
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return ok(session.snapshot())
 
 
 @app.post("/api/session/stop")
-def stop_session() -> JSONResponse:
-    if _session is None:
+def stop_session(x_visitor: str | None = Header(default=None)) -> JSONResponse:
+    if (session := _sessions.get(visitor_id(x_visitor))) is None:
         raise HTTPException(404, "no session")
-    _session.stop()
-    return ok(_session.snapshot(since=10**9))
+    session.stop()
+    return ok(session.snapshot(since=10**9))
 
 
 @app.get("/api/session/state")
-def session_state(since: int = 0) -> JSONResponse:
-    if _session is None:
+def session_state(since: int = 0, x_visitor: str | None = Header(default=None)) -> JSONResponse:
+    if (session := _sessions.get(visitor_id(x_visitor))) is None:
         return ok({"status": "idle"})
-    return ok(_session.snapshot(since=max(since, 0)))
+    return ok(session.snapshot(since=max(since, 0)))
 
 
 @app.get("/api/session/step/{i}")
-def session_step(i: int) -> JSONResponse:
-    if _session is None or (state := _session.state_at(i)) is None:
+def session_step(i: int, x_visitor: str | None = Header(default=None)) -> JSONResponse:
+    session = _sessions.get(visitor_id(x_visitor))
+    if session is None or (state := session.state_at(i)) is None:
         raise HTTPException(404, "no stored state for this step")
     return ok(state)
 
