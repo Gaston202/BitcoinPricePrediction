@@ -93,6 +93,7 @@ docs/
   11_rule_based_agents.md        hybrid multi-agent trader (design, rules, bug fixes), data updater
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
   13_agent_evaluation.md         business criterion: baselines, bootstrap tests, ablation, sensitivity
+  15_llm_single_agent.md         single LLM agent (on-chain, news, ML inputs): leakage probe, test-window results
 notebooks/
   01_data_collection.ipynb       source, metadata, data dictionary
   02_data_quality.ipynb          gaps, gap policy, outliers, resampling (EDA items 1, 5)
