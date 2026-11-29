@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 RESEARCH_ONLY = ("xgboost", "optuna", "statsmodels", "matplotlib", "binance", "pytest")
 
@@ -56,22 +58,72 @@ def test_without_lightgbm_the_app_still_runs_with_the_quant_analyst_off():
     assert note == "quant analyst off: LightGBM could not be loaded on this server"
 
 
-def test_the_overview_seeds_the_offline_data_first_and_survives_a_failed_seed(monkeypatch):
+def _fake_startup(monkeypatch, seed, sync_enabled=True):
+    """Record what the startup thread does, and leave the app's globals as they were."""
+    import threading
+
     from dashboard import app
 
     calls = []
-    monkeypatch.setattr(app.forward_test, "seed_live_data", lambda: calls.append("seed") or 0)
-    monkeypatch.setattr(app, "build_overview", lambda: calls.append("build") or {})
+    monkeypatch.setattr(app, "_overview", {"status": "loading"})
+    monkeypatch.setattr(app, "_data_ready", threading.Event())
+    monkeypatch.setattr(app, "SYNC_ENABLED", sync_enabled)
+    monkeypatch.setattr(app.forward_test, "seed_live_data", seed(calls))
+    monkeypatch.setattr(app.updater, "start", lambda: calls.append("sync"))
+    monkeypatch.setattr(app, "build_overview", lambda: calls.append("overview") or {})
     monkeypatch.setattr(app, "_evaluation", lambda: {})
-    app._load_overview()
-    assert calls == ["seed", "build"] and app._overview["status"] == "ready"
+    return app, calls
 
-    def broken_seed():
-        raise FileNotFoundError("frozen forward-test data missing")
 
-    monkeypatch.setattr(app.forward_test, "seed_live_data", broken_seed)
-    app._load_overview()
-    assert app._overview["status"] == "ready"  # the snapshot alone still gives an overview
+def test_startup_seeds_before_the_background_sync_and_the_overview(monkeypatch):
+    """The seed and the sync write the same files: the sync may only start once the seed is done."""
+    app, calls = _fake_startup(monkeypatch, lambda calls: lambda: calls.append("seed") or 0)
+    app._startup()
+    assert calls == ["seed", "sync", "overview"]
+    assert app._data_ready.is_set() and app._overview["status"] == "ready"
+
+
+def test_a_failed_seed_still_starts_the_app_on_the_snapshot(monkeypatch):
+    def broken(calls):
+        def seed():
+            calls.append("seed")
+            raise FileNotFoundError("frozen forward-test data missing")
+
+        return seed
+
+    app, calls = _fake_startup(monkeypatch, broken, sync_enabled=False)
+    app._startup()
+    assert calls == ["seed", "overview"]
+    assert app._data_ready.is_set() and app._overview["status"] == "ready"
+
+
+def test_a_session_waits_for_the_startup_seed(monkeypatch):
+    import threading
+
+    from fastapi import HTTPException
+
+    from dashboard import app
+
+    monkeypatch.setattr(app, "_data_ready", threading.Event())
+    monkeypatch.setattr(app, "DATA_READY_TIMEOUT", 0.01)
+    with pytest.raises(HTTPException) as refused:
+        app.start_session(app.StartRequest(mode="replay", interval="4h"))
+    assert refused.value.status_code == 503
+
+
+def test_only_a_missing_lightgbm_is_blamed_on_lightgbm(monkeypatch):
+    import pandas as pd
+
+    from src.agents import session
+
+    def no_file(*_args, **_kwargs):
+        raise FileNotFoundError("selected_model.json")
+
+    monkeypatch.setattr(session.quant, "get_model", no_file)
+    ind = pd.DataFrame(index=pd.date_range("2026-11-01", periods=3, freq="h", tz="UTC"))
+    hourly = pd.DataFrame({"close": [1.0, 2.0, 3.0]}, index=ind.index)
+    monkeypatch.setattr(session.quant, "hourly_features", lambda h: h)
+    assert session.add_quant(ind, ind.index[0], hourly) == "quant analyst off (FileNotFoundError)"
 
 
 def test_the_blueprint_matches_the_app():

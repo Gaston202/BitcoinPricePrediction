@@ -39,8 +39,8 @@ consistent: the agents lost 2–7% (none of the wins over buy-and-hold is convin
 Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md).
 
 > **Just want to run it?** Step-by-step commands and the full list of tools: [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
-> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Online: `render.yaml` (Render, free plan). Tests: `make test`; the whole agent
-> evaluation: `make agent`.
+> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Online: `render.yaml` (Render, free plan).
+> Tests and the whole agent evaluation need `pip install -r requirements-dev.txt`, then `make test` / `make agent`.
 >
 > **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 22-page beginner-friendly guide
 > from feature engineering to the trading agent, the news study and the honest verdict, with every key figure explained.

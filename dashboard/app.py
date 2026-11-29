@@ -62,11 +62,16 @@ _overview: dict[str, Any] = {"status": "loading"}
 _overview_lock = threading.Lock()
 
 
+_data_ready = threading.Event()  # set once the startup seeding is done: sessions read the files it writes
+DATA_READY_TIMEOUT = 60.0  # seconds a session start waits for the startup seeding
+
+
 def _seed_offline_data() -> None:
     """Rebuild the frozen October-November data from committed files on a fresh disk.
 
-    A host with an ephemeral disk (Render, a new clone) starts with the snapshot only; seeding here, in the
-    overview's thread, keeps startup instant and needs no build step. It does nothing once data/live exists.
+    A host with an ephemeral disk (Render, a new clone) starts with the snapshot only; seeding at startup, in a
+    background thread, keeps the port binding instant and needs no build step. It does nothing once data/live
+    exists.
     """
     try:
         added = forward_test.seed_live_data()
@@ -81,7 +86,6 @@ def _load_overview() -> None:
     if not _overview_lock.acquire(blocking=False):
         return  # a rebuild is already running
     try:
-        _seed_offline_data()
         data = build_overview()
         _overview = {"status": "ready", **data, "evaluation": _evaluation()}
     except Exception as exc:
@@ -114,11 +118,19 @@ _session: TradingSession | None = None
 _session_lock = threading.Lock()
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    _rebuild_overview()
+def _startup() -> None:
+    """Seed, then sync and build the overview: the background sync must never run while the seed writes the
+    same data/live/ and cleaned-candle files."""
+    _seed_offline_data()
+    _data_ready.set()
     if SYNC_ENABLED:
         updater.start()
+    _load_overview()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    threading.Thread(target=_startup, daemon=True).start()
     yield
     updater.stop()
     if _session is not None:
@@ -212,6 +224,8 @@ def agents_config() -> JSONResponse:
 @app.post("/api/session/start")
 def start_session(req: StartRequest) -> JSONResponse:
     global _session
+    if not _data_ready.wait(DATA_READY_TIMEOUT):
+        raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
     with _session_lock:
         if _session is not None:
             _session.stop()

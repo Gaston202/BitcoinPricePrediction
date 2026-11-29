@@ -58,12 +58,24 @@ def sentiment_series(live_ratio: bool = False, market=binance_mod) -> dict:
     return out
 
 
+def lightgbm_available() -> bool:
+    """LightGBM imports only where its OpenMP runtime (libgomp / libomp) is installed."""
+    try:
+        import lightgbm  # noqa: F401
+    except (ImportError, OSError):
+        return False
+    return True
+
+
 def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | None = None, strict: bool = False) -> str:
     """Fill ind['p_up'] with the LightGBM probabilities (1h candles only). Returns a status note.
 
     The dashboard runs without the quant analyst when training fails; with strict=True
     (the reproducible evaluation) the error is raised instead.
     """
+    if not strict and not lightgbm_available():
+        ind["p_up"] = float("nan")
+        return "quant analyst off: LightGBM could not be loaded on this server"
     try:
         hourly = update.load_latest("1h") if hourly is None else hourly
         feats = quant.hourly_features(hourly)
@@ -75,8 +87,6 @@ def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | No
             raise
         logger.warning("Quant analyst unavailable: %s", exc)
         ind["p_up"] = float("nan")
-        if isinstance(exc, (ImportError, OSError)):  # OSError: LightGBM's OpenMP runtime (libgomp) is missing
-            return "quant analyst off: LightGBM could not be loaded on this server"
         return f"quant analyst off ({type(exc).__name__})"
 
 
