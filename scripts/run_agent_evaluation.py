@@ -6,6 +6,7 @@
     python scripts/run_agent_evaluation.py ablation      # 4. one component removed at a time
     python scripts/run_agent_evaluation.py sensitivity   # 5. costs, delay and rule parameters
     python scripts/run_agent_evaluation.py dsr           # 6. deflated Sharpe of the selected teams
+    python scripts/run_agent_evaluation.py backbone      # 7. exploratory, development period only (not in all)
     python scripts/run_agent_evaluation.py all           # 2-6 in order (tune is run separately,
                                                           #   because its result is copied into
                                                           #   src/agents/config.py INTERVAL_PRESETS)
@@ -70,7 +71,9 @@ def step_dsr(data: MarketData, chosen: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["tune", "select", "evaluate", "ablation", "sensitivity", "dsr", "all"])
+    parser.add_argument(
+        "step", choices=["tune", "select", "evaluate", "ablation", "sensitivity", "dsr", "backbone", "all"]
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     t0 = time.time()
@@ -87,6 +90,12 @@ def main() -> None:
             ex.save(ex.sensitivity(data, chosen), "sensitivity.csv")
         if args.step in ("dsr", "all"):
             step_dsr(data, chosen)
+        if args.step == "backbone":
+            table = ex.trend_backbone(data, chosen)
+            ex.save(table, "trend_backbone_dev.csv")
+            print(
+                table[["interval", "variant", "sharpe", "total_return", "max_drawdown", "trades"]].round(3).to_string()
+            )
     print(f"done in {(time.time() - t0) / 60:.1f} min -> {ex.RESULTS_DIR}")
 
 

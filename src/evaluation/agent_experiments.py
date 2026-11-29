@@ -8,6 +8,7 @@ Order matters, because only the development period may be used to choose anythin
 4. ablation          remove one component at a time from the selected team
 5. sensitivity       fees, slippage, execution delay and the main rule parameters
 6. deflated Sharpe   is the selected team's Sharpe more than the luck of the best of N trials?
+7. trend backbone    exploratory, development period only: SMA200 filter + agent position sizing
 
 All results go to reports/results/agent/ (run with scripts/run_agent_evaluation.py).
 """
@@ -29,6 +30,7 @@ from src.evaluation.agent_backtest import (
     TEAMS,
     WINDOWS,
     MarketData,
+    agent_config,
     available_teams,
     run_agent,
     trade_targets,
@@ -323,6 +325,50 @@ def deflated_sharpe_table(
                     "trials_counted": counted,
                     "sharpe": performance(sim, iv)["sharpe"],
                     **deflated_sharpe(returns, own, n_trials),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- 7. trend backbone (exploratory)
+# Minimum BTC share inside an uptrend; the agent sizes the rest. 0.0 = the filter only vetoes the agent.
+BACKBONE_FLOORS = (0.0, 0.5)
+
+
+def backbone_target(trend_on: pd.Series, agent_target: pd.Series, floor: float) -> pd.Series:
+    """Target BTC share: none below the SMA200, else at least `floor`, topped up by the agent's own target."""
+    return trend_on * (floor + (1 - floor) * agent_target)
+
+
+def trend_backbone(data: MarketData, chosen: dict, intervals=INTERVALS) -> pd.DataFrame:
+    """docs/13 §8 #1: SMA200 filter as the backbone, the selected agent sizes the position inside an uptrend.
+
+    Development period ONLY, by construction: this is an exploratory idea for future work. It never changes
+    the selected configuration, the verdict or the forward test, and its variants are not tested elsewhere.
+    """
+    trend_rule, _band = STRATEGIES["sma200_filter"]
+    rows = []
+    for iv in intervals:
+        team = chosen[iv]
+        seg = _segment(data, iv, DEV, team)
+        graph, agent_sim = run_agent(seg, iv, team)
+        agent_target = trade_targets(graph, seg.index).ffill().fillna(0.0)
+        trend_on = trend_rule(seg, iv).fillna(0.0)
+        band = agent_config(iv, team)["min_rebalance"]
+        variants = {"agent alone": agent_sim, "sma200 filter alone": run_baseline("sma200_filter", seg, iv)}
+        for floor in BACKBONE_FLOORS:
+            target = backbone_target(trend_on, agent_target, floor)
+            variants[f"backbone, floor {floor:.0%}"] = simulate_exposure(seg["close"], target, band=band)
+        for name, sim in variants.items():
+            rows.append(
+                {
+                    "interval": iv,
+                    "window": DEV,
+                    "start": sim.index.min(),
+                    "end": sim.index.max(),
+                    "team": team,
+                    "variant": name,
+                    **performance(sim, iv),
                 }
             )
     return pd.DataFrame(rows)
