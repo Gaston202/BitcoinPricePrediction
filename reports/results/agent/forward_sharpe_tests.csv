@@ -1,0 +1,7 @@
+interval,agent,versus,sharpe_diff,ci_low,ci_high,p_value
+1D,agent:core,buy_and_hold,3.00578,-0.683163,7.32735,0.062
+1D,agent:core,sma200_filter,0.95006,-1.2321,4.16717,0.23
+1h,agent:core+sentiment,buy_and_hold,1.3238,-2.48689,5.6714,0.273
+1h,agent:core+sentiment,sma200_filter,3.11444,0.237881,7.07539,0.014
+4h,agent:hybrid_lexicon,buy_and_hold,2.32019,-3.98723,8.53552,0.238
+4h,agent:hybrid_lexicon,sma200_filter,1.17529,-2.53479,4.91205,0.337
