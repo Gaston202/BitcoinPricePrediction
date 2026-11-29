@@ -1,0 +1,32 @@
+# Only what the dashboard reads goes into the image. Secrets never do.
+.env
+.env.*
+!.env.example
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.ipynb_checkpoints
+.DS_Store
+
+# Regenerated inside the image (seeded from data/external/forward/, models trained on first use)
+data/live
+data/interim
+data/processed
+models
+logs
+
+# Not needed to run the dashboard
+notebooks
+tests
+docs
+references
+context
+deploy
+dist
+reports/results/multi_horizon/*_predictions.parquet
+reports/results/price_targets/*_predictions.parquet

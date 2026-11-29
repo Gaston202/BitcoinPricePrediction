@@ -221,7 +221,52 @@ python -m src.data.collect --force       # overwrite it
 $env:BINANCE_USE_DATA_API = "1"; python -m src.data.collect   # if Binance answers HTTP 451
 ```
 
-## 12. Troubleshooting
+## 12. Deploy
+
+The dashboard ships as one Docker image: **Replay mode, no API key, no background download**. At build time
+the frozen forward-test data (`data/external/forward/`) is copied into `data/live/`, so Replay shows the
+snapshot plus October–November 2026 offline. The image installs only `requirements-app.txt` (no notebooks or
+test tools), runs as a non-root user (uid 1000) and has a health check on `/api/data/status`.
+
+```bash
+make docker-run              # builds the image, then serves http://127.0.0.1:7860 (Ctrl+C to stop)
+make docker-run PORT=8080    # another local port
+```
+
+| Setting | Default in the image | Change it with |
+|---|---|---|
+| Background Binance sync | off (`BTC_SYNC=0`) | `docker run -e BTC_SYNC=1 ...` (needs internet; Live mode always does) |
+| Port inside the container | `7860` (`PORT`) | `docker run -e PORT=8000 -p 127.0.0.1:8000:8000 ...` |
+| Secrets | none: `.env` is excluded by `.dockerignore` and no variable is needed | — |
+
+`make docker-run` publishes the port on `127.0.0.1` only, because the dashboard has no login.
+
+### Hugging Face Docker Space
+
+Do this only after you agree to make the dashboard public.
+
+1. `make space`: copies the **committed** files (`git archive HEAD`, so `.env` and local data never go in) to
+   `dist/space/`, with `deploy/huggingface/README.md` as the Space card (its front matter sets `sdk: docker`
+   and `app_port: 7860`). Commit your changes first: uncommitted edits are not included.
+2. On huggingface.co: **New Space** → SDK **Docker** → **Blank** → hardware **CPU basic** (free) →
+   visibility **Private** for a first check.
+3. Upload with the Hugging Face CLI, which stores the binary files (parquet, png, pdf) the way the Hub
+   requires (plain `git push` of binaries is refused). No file in the project is over 10 MB.
+
+   ```bash
+   pip install -U huggingface_hub
+   hf auth login                                          # a write token from huggingface.co/settings/tokens
+   hf upload <user>/<space-name> dist/space . --repo-type space
+   ```
+
+4. The Space builds the image (a few minutes) and the first page load takes about 20 s. Check the
+   **Overview** verdict and a Replay, then switch the Space to **Public** in its settings.
+
+Known limits of the public demo: all visitors share one trading session (a new **Start** replaces the running
+one), and **Live** mode needs Binance, which may refuse requests from the Space's servers (HTTP 451). Replay
+is unaffected.
+
+## 13. Troubleshooting
 
 | Problem | Fix |
 |---|---|

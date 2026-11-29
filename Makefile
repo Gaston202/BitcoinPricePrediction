@@ -8,11 +8,16 @@
 #   make forward      frozen agent on the data after the snapshot (frozen inputs)
 #   make notebooks    execute every notebook in order
 #   make all          data -> sentiment -> agent -> notebooks -> test
+#   make docker-build the dashboard image (Replay mode, no secrets)
+#   make docker-run   run it at http://127.0.0.1:7860 (builds first if needed)
+#   make space        folder to upload to a Hugging Face Docker Space -> dist/space/ (uploads nothing)
 
 PY ?= python
+IMAGE ?= btc-dashboard
+PORT ?= 7860
 NEWS_SOURCE ?= hn
 
-.PHONY: test lint data news sentiment sentiment-llm tune agent forward notebooks all
+.PHONY: test lint data news sentiment sentiment-llm tune agent forward notebooks all docker-build docker-run space
 
 test:
 	$(PY) -m pytest -q
@@ -47,3 +52,18 @@ notebooks:
 	for nb in notebooks/0*.ipynb; do $(PY) -m jupyter nbconvert --to notebook --execute --inplace "$$nb" || exit 1; done
 
 all: data sentiment agent notebooks test
+
+docker-build:
+	docker build -t $(IMAGE) .
+
+# Published on 127.0.0.1 only: the dashboard has no login.
+docker-run: docker-build
+	docker run --rm -p 127.0.0.1:$(PORT):7860 --name $(IMAGE) $(IMAGE)
+
+# Committed files only (git archive), so .env or local data can never be uploaded; the Space card replaces
+# README.md because Hugging Face reads the Space settings from its front matter.
+space:
+	rm -rf dist/space && mkdir -p dist/space
+	git archive HEAD | tar -x -C dist/space
+	cp deploy/huggingface/README.md dist/space/README.md
+	@echo "Ready: dist/space/ (see HOW_TO_RUN.md section 12 to upload it)"

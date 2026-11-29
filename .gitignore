@@ -43,3 +43,6 @@ data/external/news/
 
 # Linter cache
 .ruff_cache/
+
+# Hugging Face Space upload folder (make space)
+dist/
