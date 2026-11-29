@@ -13,7 +13,7 @@ python -m dashboard --no-sync          # stored data only: nothing can change du
 
 * Open `http://127.0.0.1:8000/?size=large` (projector size). In a bright room, open
   `http://127.0.0.1:8000/?size=large&theme=light` instead.
-* Check that the header shows the data date and that **Overview** shows the verdict table. If it shows
+* Check that the header shows the data date and that **Overview** shows the three verdict cards. If it shows
   "loading", wait: the replays take about 20 s on the first start.
 * Open a second browser tab on `http://127.0.0.1:8000/?size=large#trading` and leave it ready.
 * Close everything else on the screen and turn off notifications.
@@ -23,12 +23,12 @@ python -m dashboard --no-sync          # stored data only: nothing can change du
 | Time | Screen | Say |
 |---|---|---|
 | 0:00 | **Overview**, top | "This is our admin dashboard. Every number on it is read from the result files behind the report; nothing is recomputed live." |
-| 0:15 | Verdict table | "The rule: beat buy-and-hold's Sharpe ratio after fees, also when every trade fills one candle late. It passes on **4-hour candles only**. The p-values show it's **not significant**, and the SMA200 column shows that a one-line trend filter does as well. The benefit is the drawdown: −20% against −53%." |
-| 0:50 | Forward-test table | "We then froze the settings in git and ran them on two months of new data. Bitcoin fell about 30%. The agent lost much less, but **cash beat everything**, so this agrees with the verdict without proving it." |
-| 1:10 | Freshness tiles | "Each input shows its age. News is marked stale here, so the news analyst **abstains** instead of guessing." |
-| 1:25 | Second tab: **Agent Trading** | Mode **Replay**, Candle **4h**, Period **New data since the snapshot**, Speed 20. Press **▶ Start agents**. "The agents now trade the two forward-test months, candle by candle, on a $1,000 paper wallet." |
+| 0:15 | Headline and verdict cards, then the comparison charts | "The rule: beat buy-and-hold's Sharpe ratio after fees, also when every trade fills one candle late. It passes on **4-hour candles only**, and it is **not significant**. The charts show the two honest points: a one-line SMA200 rule does as well, and the real benefit is the worst loss: −20% against −53%." |
+| 0:50 | Open **Details**: forward-test table | "We then froze the settings in git and ran them on two months of new data. Bitcoin fell about 30%. The agent lost much less, but **cash beat everything**, so this agrees with the verdict without proving it." |
+| 1:10 | Click the status pill in the header | "Each input shows its age. News is marked stale here, so the news analyst **abstains** instead of guessing." |
+| 1:25 | Second tab: **Agent Trading** | Mode **Replay**, Candle **4h**, Period **New data since the snapshot**, Press **▶ Start** (speed 20 is the default, under More settings). "The agents now trade the two forward-test months, candle by candle, on a $1,000 paper wallet." |
 | 1:45 | Price chart with buy/sell marks | "Each mark is a trade, and the wallet line is compared with buy-and-hold below." |
-| 2:00 | Click one row in the decision log | "Here is one full decision: seven analysts' scores, the bull and bear debate, the trader's target, the risk team's cut and the portfolio manager's limits. Every step is a rule, so the same data always gives the same decision, and you can read why it traded." |
+| 2:00 | Open one decision in the Decisions list | "Here is one full decision: seven analysts' scores, the bull and bear debate, the trader's target, the risk team's cut and the portfolio manager's limits. Every step is a rule, so the same data always gives the same decision, and you can read why it traded." |
 | 2:40 | Back to **Overview** | "To sum up: a small but real edge at one hour, an agent that limits losses well, and no proven way to beat holding Bitcoin. We report it as it is." |
 | 3:00 | End | |
 

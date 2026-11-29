@@ -112,21 +112,27 @@ offline. Only **Live** mode needs the network.
 
 In the dashboard:
 
-1. **Header** - shows how fresh the data is; **Sync now** downloads the newest candles immediately.
-2. **Overview** - the business-criterion verdict and the forward test (read from `reports/results/agent/`, the same
-   numbers as `docs/13`), how fresh each input is (prices, Fear & Greed, news: marked *stale* when the analyst has to
-   abstain), replays of the selected teams on recent data, what the 4h team thinks right now, and the ML model.
-   Each tab opens with a short "How to read this" panel.
-3. **Agent Trading** - choose a mode and press **▶ Start agents**:
+1. **Header** - the status pill shows the date of the newest data; its dot turns amber when an input is stale.
+   Click it to see each input (prices, Fear & Greed, news: the news analyst abstains when its scores are stale),
+   how many candles arrived since the snapshot, and **Sync now**. The two icons switch projector mode (larger text,
+   higher contrast) and the light/dark theme; `?size=large` and `?theme=light` do the same from a bookmark.
+2. **Overview** - answers three questions, in order: what the agent does right now (price, rating, BTC share and why),
+   whether it met the business criterion on each candle size (read from `reports/results/agent/`, the same numbers
+   as `docs/13`), and how it compares with buy-and-hold and the SMA200 rule (Sharpe ratio and worst loss, as charts
+   or a table). **Details** holds the full results, the forward test, the test-window wallet, replays on recent
+   data, each analyst's current view, the price history and the Fear & Greed index. The ⓘ marks explain the terms.
+3. **Agent trading** - choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
-     the last 30-365 days, or the team's test window.
+     the last 30-365 days, or the unseen test window.
    - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles.
 
-   You can change the risk profile, the debate and risk rounds, and which analysts take part. You see the price with
-   every buy/sell and the active stop-loss, the debate conviction, the wallet vs. buy-and-hold, the **full pipeline**
-   of each decision (analysts → bull/bear debate → trader → risk team → portfolio manager), the memory's hit rates,
-   and a decision log (click any row to open that decision).
-4. **Report figures** - every chart exported by the notebooks.
+   **More settings** holds the speed, starting wallet, risk profile, debate and risk rounds, and which analysts
+   take part. You see the wallet against buy-and-hold, the price with every buy/sell and the active stop-loss, and
+   the decisions, newest first: open one to see its **full pipeline** (analysts → bull/bear debate → trader →
+   risk team → portfolio manager). By default the list shows trades and rating changes; **Every candle** shows
+   all. Below: the bull/bear balance, the wallet chart, and under Details the BTC share and the analysts' hit rates.
+4. **Report figures** - the four key figures of the slides, then every figure the notebooks export, by phase,
+   with a one-line caption. Click one to enlarge it.
 
 Models for the quant analyst are trained on first use (a few seconds) and cached in `models/`.
 This is **paper trading only** - no real money, no real orders.
