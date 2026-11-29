@@ -27,6 +27,7 @@ from src.agents.news_sentiment import best_available
 from src.agents.overview import build_overview, current_freshness, news_status
 from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession
 from src.data import binance, update
+from src.evaluation import forward_test
 
 logger = logging.getLogger("dashboard")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -61,11 +62,26 @@ _overview: dict[str, Any] = {"status": "loading"}
 _overview_lock = threading.Lock()
 
 
+def _seed_offline_data() -> None:
+    """Rebuild the frozen October-November data from committed files on a fresh disk.
+
+    A host with an ephemeral disk (Render, a new clone) starts with the snapshot only; seeding here, in the
+    overview's thread, keeps startup instant and needs no build step. It does nothing once data/live exists.
+    """
+    try:
+        added = forward_test.seed_live_data()
+        if added:
+            logger.info("Seeded %d forward-test candles", added)
+    except Exception:
+        logger.exception("Could not seed the forward-test data: the dashboard shows the snapshot only")
+
+
 def _load_overview() -> None:
     global _overview
     if not _overview_lock.acquire(blocking=False):
         return  # a rebuild is already running
     try:
+        _seed_offline_data()
         data = build_overview()
         _overview = {"status": "ready", **data, "evaluation": _evaluation()}
     except Exception as exc:

@@ -1,19 +1,18 @@
-# The admin dashboard in Replay mode: stored candles only, no API key, no background download.
+# Optional: the admin dashboard as a container, for hosts that run Docker. The recommended deployment is
+# Render's native Python runtime (render.yaml, HOW_TO_RUN.md "Deploy (Render)"), which does not use this file.
+# Replay mode: stored candles only, no API key, no background download.
 #   make docker-build && make docker-run      -> http://127.0.0.1:7860
-# Also the image of the Hugging Face Docker Space (HOW_TO_RUN.md §12, Deploy).
 
-# ---- build stage (Python 3.12, as in CI: the pins in requirements-app.txt need it)
+# ---- build stage (Python 3.12, as in .python-version: the pins in requirements.txt need it)
 FROM python:3.12-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
-COPY requirements-app.txt /tmp/
-# xgboost's wheel pulls NVIDIA's NCCL (~200 MB), a multi-GPU library this CPU-only app never loads
-RUN /opt/venv/bin/pip install -r /tmp/requirements-app.txt \
-    && /opt/venv/bin/pip uninstall -y nvidia-nccl-cu12 nvidia-nccl-cu13
+COPY requirements.txt /tmp/
+RUN /opt/venv/bin/pip install -r /tmp/requirements.txt
 
 # ---- runtime stage
 FROM python:3.12-slim
-# libgomp1: OpenMP runtime that LightGBM and XGBoost load
+# libgomp1: the OpenMP runtime LightGBM loads
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 # Hugging Face Spaces run the container as uid 1000; use the same id everywhere

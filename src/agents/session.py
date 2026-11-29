@@ -75,6 +75,8 @@ def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | No
             raise
         logger.warning("Quant analyst unavailable: %s", exc)
         ind["p_up"] = float("nan")
+        if isinstance(exc, (ImportError, OSError)):  # OSError: LightGBM's OpenMP runtime (libgomp) is missing
+            return "quant analyst off: LightGBM could not be loaded on this server"
         return f"quant analyst off ({type(exc).__name__})"
 
 

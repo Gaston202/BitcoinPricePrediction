@@ -39,7 +39,7 @@ consistent: the agents lost 2–7% (none of the wins over buy-and-hold is convin
 Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md).
 
 > **Just want to run it?** Step-by-step commands and the full list of tools: [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
-> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Tests: `make test`; the whole agent
+> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Online: `render.yaml` (Render, free plan). Tests: `make test`; the whole agent
 > evaluation: `make agent`.
 >
 > **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 22-page beginner-friendly guide
@@ -47,12 +47,12 @@ Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [
 
 ## Quick start
 
-Requires Python ≥ 3.11.
+Requires Python 3.12 (`.python-version`).
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate           # Windows (Git Bash): source .venv/Scripts/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # the app (requirements.txt) + notebooks, research and test tools
 
 pytest                              # unit tests: gap policy, outliers, resampling, labels, features, baselines
 jupyter notebook notebooks/         # run the notebooks in order, 01 → 09

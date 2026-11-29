@@ -11,7 +11,7 @@ All commands are run from the project root folder `BitcoinPricePrediction`.
 
 ## 1. Requirements
 
-- Python **3.11 or newer** (tested with 3.12 and 3.14)
+- Python **3.12** (the exact version is in `.python-version`; numpy 2.5 needs 3.12 or newer)
 - Git
 - Internet access for installing packages, syncing new Binance data and the **Live** mode
   (everything else works offline on the stored data)
@@ -46,19 +46,18 @@ py -3 -m venv .venv
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -c "import pandas, sklearn, lightgbm, fastapi, uvicorn; print('Ready')"
 ```
 
+There are two files. `requirements.txt` is what the dashboard needs at runtime, and nothing else (it is all
+the hosted version installs). `requirements-dev.txt` adds the research, notebook, test and lint tools on top
+of it: install that one to work on the project. To run the dashboard only, `requirements.txt` is enough.
+
 - **macOS:** LightGBM needs the OpenMP runtime, which macOS does not ship. If the check above fails with
   `Library not loaded: @rpath/libomp.dylib`, install it once with [Homebrew](https://brew.sh): `brew install libomp`.
-- **Contributing code?** Also install the development tools and the pre-commit hook, so ruff lints and formats
-  every commit the same way CI does:
-
-  ```powershell
-  python -m pip install -r requirements-dev.txt
-  pre-commit install
-  ```
+- **Contributing code?** Also install the pre-commit hook, so ruff lints and formats every commit the same way
+  CI does: `pre-commit install`.
 
 ## 5. Prepare the data (first time only)
 
@@ -233,10 +232,73 @@ $env:BINANCE_USE_DATA_API = "1"; python -m src.data.collect   # if Binance answe
 
 ## 12. Deploy
 
-The dashboard ships as one Docker image: **Replay mode, no API key, no background download**. At build time
-the frozen forward-test data (`data/external/forward/`) is copied into `data/live/`, so Replay shows the
-snapshot plus October–November 2026 offline. The image installs only `requirements-app.txt` (no notebooks or
-test tools), runs as a non-root user (uid 1000) and has a health check on `/api/data/status`.
+### Deploy (Render)
+
+The recommended way to put the dashboard online: Render's native Python runtime, free plan, no Docker.
+Everything is described in `render.yaml` (a Render **Blueprint**) at the root of the repository:
+
+| Setting | Value | Why |
+|---|---|---|
+| Runtime | Python, version from `.python-version` | the same as CI |
+| Region | Frankfurt | Binance answers HTTP 451 to US regions, and **Live** mode reads Binance prices |
+| Build | `pip install -r requirements.txt` | the runtime only: about a minute |
+| Start | `uvicorn dashboard.app:app --host 0.0.0.0 --port $PORT` | Render chooses the port |
+| Health check | `/api/data/status` | answers as soon as the server is up |
+| Plan | free | 512 MB of memory, sleeps after 15 minutes without visitors |
+| Auto-deploy | off | a push never changes the public site; deploy by hand |
+
+What happens on Render:
+
+- **Startup takes about 2 seconds** and needs no secret and no build step. The Oct–Nov 2026 data
+  (`data/external/forward/`) is copied into `data/live/` in the background, from committed files.
+- **Nothing important lives on Render's disk.** It is wiped at every restart and sleep; everything is rebuilt
+  from the repository on the next start. Trading sessions live in memory and end with the instance.
+- **The quant analyst trains only when someone starts a 1-hour session** (about 10 seconds the first time).
+  If LightGBM cannot load on the server (it needs the OpenMP runtime, `libgomp`), the app runs anyway and
+  the session notes say "quant analyst off: LightGBM could not be loaded on this server".
+- **Memory**, measured in a Linux container capped at 512 MB: about 300 MB idle and about 330 MB after a 1-hour
+  replay with the quant model. All visitors share one trading session (a new **Start** replaces the running
+  one), so visitors do not add up.
+
+Do this only after you agree to make the dashboard public.
+
+1. Push the branch you want online to GitHub (Render reads the repository from there).
+2. Sign in at [dashboard.render.com](https://dashboard.render.com) (a GitHub account works; no card is needed for
+   the free plan).
+3. Click **New** (top right) → **Blueprint**.
+4. **Connect a repository**: authorize Render on GitHub if asked, then pick `BitcoinPricePrediction`.
+5. Choose the branch. Render reads `render.yaml` and shows one web service, `btc-agent-trader`, on the free
+   plan in Frankfurt.
+6. Click **Apply** (or **Deploy Blueprint**). The first build takes 2–3 minutes; follow it under **Events** and
+   **Logs**.
+7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check the three tabs: the Overview
+   verdict, a 4-hour Replay on **Agent trading**, and **Report figures**.
+8. To deploy a later commit: the service → **Manual Deploy** → **Deploy latest commit**.
+
+Environment variables (all optional: the Blueprint sets the first three, and nothing is secret):
+
+| Variable | Blueprint value | Effect |
+|---|---|---|
+| `BTC_SYNC` | `0` | `1` downloads new Binance candles in the background every `BTC_SYNC_EVERY` seconds. They are lost at the next restart. |
+| `BTC_ALLOW_SYNC` | `0` | `1` shows **Sync now** to every visitor, so anyone could change the data everybody sees |
+| `BINANCE_USE_DATA_API` | `1` | the data-collection script uses Binance's market-data mirror; the dashboard falls back to it by itself |
+| `BTC_SYNC_EVERY` | not set (300) | seconds between background syncs when `BTC_SYNC=1` |
+| `PORT` | set by Render | never set it yourself |
+
+**The 15-minute sleep.** A free service sleeps after 15 minutes without a request. The next visit wakes it,
+which takes 30–60 seconds while Render restarts the instance, and the page then loads in a few seconds. Before a
+demo:
+
+- open the URL **2–3 minutes early** and leave the tab open, or
+- keep it awake with a free ping: on [cron-job.org](https://cron-job.org), create a job that requests
+  `https://<your-service>.onrender.com/api/data/status` **every 10 minutes**. The free plan includes 750 instance
+  hours a month, enough to keep this one service awake all month; pause the job after the defense.
+
+### Docker (optional)
+
+The `Dockerfile` is kept for hosts that run containers; Render does not need it. The image serves the same
+dashboard in Replay mode, installs only `requirements.txt`, runs as a non-root user (uid 1000) and has a health
+check on `/api/data/status`.
 
 ```bash
 make docker-run              # builds the image, then serves http://127.0.0.1:7860 (Ctrl+C to stop)
@@ -252,7 +314,7 @@ make docker-run DOCKER_PORT=8080   # another local port
 
 `make docker-run` publishes the port on `127.0.0.1` only, because the dashboard has no login.
 
-### Hugging Face Docker Space
+### Hugging Face Docker Space (optional)
 
 Do this only after you agree to make the dashboard public.
 
@@ -283,12 +345,12 @@ is unaffected.
 |---|---|
 | `python` is not recognized | Install Python with **Add to PATH**, or use `py -3` |
 | pip crashes with `ImportError ... pip._internal` | The `.venv` is damaged (often by OneDrive): delete it and redo steps 3-4 |
-| `No module named fastapi` / `lightgbm` | Activate `.venv`, then `python -m pip install -r requirements.txt` |
+| `No module named fastapi` / `lightgbm` / `pytest` | Activate `.venv`, then `python -m pip install -r requirements-dev.txt` |
 | Header says "Sync failed" | No internet / firewall / VPN blocks Binance; the agents keep working on stored data |
 | Sentiment analyst always abstains | Its data comes from the sync - press **Sync now** with internet access |
 | `Address already in use` | Another program uses port 8000: `python -m dashboard --port 8080` |
 | A notebook can't find `src` | Start Jupyter from the project root, not inside `notebooks/` |
-| macOS: `Library not loaded: libomp.dylib` (LightGBM) | `brew install libomp`, or `export DYLD_LIBRARY_PATH=$PWD/.venv/lib/python3.11/site-packages/sklearn/.dylibs` |
+| macOS: `Library not loaded: libomp.dylib` (LightGBM) | `brew install libomp`, or `export DYLD_LIBRARY_PATH=$PWD/.venv/lib/python3.12/site-packages/sklearn/.dylibs` |
 | `OPENROUTER_API_KEY is not set` | Only needed for `--scorer llm`; see step 10b |
 | LLM scoring stops with "daily limit" | The free tier's daily quota: rerun the next day, it resumes where it stopped |
 
@@ -302,7 +364,7 @@ Agent design: [`docs/11_rule_based_agents.md`](docs/11_rule_based_agents.md) · 
 
 | Tool | Used for |
 |---|---|
-| **Python 3.11+** | The whole project: data pipeline, models, agents, web server |
+| **Python 3.12** | The whole project: data pipeline, models, agents, web server |
 | **venv** + **pip** + `requirements.txt` | Isolated environment with pinned versions |
 
 ## Data sources
