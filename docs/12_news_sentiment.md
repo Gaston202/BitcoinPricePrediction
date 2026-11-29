@@ -1,6 +1,6 @@
 # News Sentiment: the LLM half of the hybrid agent
 
-Notebook: `notebooks/09_news_sentiment.ipynb`. Code: `src/data/news.py` (collection), `src/agents/news_sentiment.py`
+Notebook: `notebooks/08_agent_evaluation.ipynb` §3 (the former notebook 09 is in git history). Code: `src/data/news.py` (collection), `src/agents/news_sentiment.py`
 (scoring), `src/evaluation/news_analysis.py` (statistics), `src/agents/analysts.py::news_analyst` (use in the agent).
 Tests: `tests/test_news.py` (no network: every API is faked).
 

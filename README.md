@@ -93,6 +93,7 @@ docs/
   11_rule_based_agents.md        hybrid multi-agent trader (design, rules, bug fixes), data updater
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
   13_agent_evaluation.md         business criterion: baselines, bootstrap tests, ablation, sensitivity
+  14_rule_strategy.md            rules on the ML models: Binance fees, break-even fee, trend + ML overlays
   15_llm_single_agent.md         single LLM agent (on-chain, news, ML inputs): leakage probe, test-window results
 notebooks/
   01_data_collection.ipynb       source, metadata, data dictionary
@@ -103,8 +104,8 @@ notebooks/
   05_modeling.ipynb              walk-forward protocol, targets, per-window features, 9 models, calibration, live rerun
   06_evaluation.ipynb            baselines (incl. reversal), revised criterion, sign-AUC, calibration, stability
   07_modeling_iteration.ipynb    four iterations, what changed and why, saved final model
-  08_agent_evaluation.ipynb      the agent vs. seven baselines on every window, verdict, ablation, robustness
-  09_news_sentiment.ipynb        news coverage, scoring, predictive value, look-ahead check
+  08_agent_evaluation.ipynb      business criterion for every approach (multi-agent, news, rules on ML, LLM agent),
+                                 final scoreboard and pick
 reports/figures/                 PNGs exported by the notebooks for the report
 src/
   config.py                      all constants (symbol, dates, gap threshold, fees)

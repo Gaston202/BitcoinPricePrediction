@@ -38,8 +38,12 @@ def bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     return SHORT_WINDOWS[window] if window in SHORT_WINDOWS else WINDOWS[window][:2]
 
 
-def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_every: int = 25) -> pd.DataFrame:
-    """Walk the window candle by candle; the LLM sees its own (long/short) position and last decisions."""
+def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_every: int = 25,
+               partial: bool = False) -> pd.DataFrame:
+    """Walk the window candle by candle; the LLM sees its own (long/short) position and last decisions.
+
+    partial=True (with an offline CachedLLM) replays only the cached answers and stops at the first candle that
+    has none, so an unfinished run can be inspected without calling any model."""
     start, end = bounds(window)
     tb = ai.table(interval, start, end)
     pos, entry_px = 0.0, None
@@ -52,7 +56,12 @@ def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_
         label = {1.0: "LONG", -1.0: "SHORT", 0.0: "FLAT (cash)"}[pos]
         pnl = None if entry_px is None else (row["close"] / entry_px - 1) * 100 * pos
         brief = render(row, interval, label, pnl, [m for m in memory[-MEMORY:] if m["next_ret_pct"] is not None])
-        text = llm.ask(SYSTEM_PROMPT, brief)
+        try:
+            text = llm.ask(SYSTEM_PROMPT, brief)
+        except KeyError:
+            if partial:
+                break
+            raise
         action, reason, valid = parse_action(text)
         new = {"LONG": 1.0, "SHORT": -1.0, "FLAT": 0.0}.get(action, pos)
         if new != pos:
@@ -64,6 +73,11 @@ def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_
         if log_every and i % log_every == 0:
             logger.warning("%s %s %d/%d %s (%d new calls)", interval, window, i, len(tb), action, llm.calls)
     return pd.DataFrame(rows).set_index("timestamp")
+
+
+def replay_cached(ai: AgentInputs, model: str, interval: str, window: str = "test") -> pd.DataFrame:
+    """The decisions a model has made so far, rebuilt from its cache (no model is called)."""
+    return run_window(ai, CachedLLM(model=model, offline=True), interval, window, log_every=0, partial=True)
 
 
 # --------------------------------------------------------------------------- leakage probe

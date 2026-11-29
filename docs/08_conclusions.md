@@ -3,7 +3,7 @@
 Scope: CRISP-DM Business Understanding → Evaluation, on Bitcoin (BTCUSDT) as the case study for cryptocurrency
 price prediction. Sections 1–2 are the midterm answers (`notebooks/01`–`03`). Section 2b adds the modeling results
 (updated 2026-11-22; `notebooks/04`–`07`, `docs/04`–`07`). Section 2c adds the agent, news and business-criterion
-results (2026-11-23; `notebooks/08`–`09`, `docs/11`–`13`).
+results (2026-11-23; `notebooks/08`, `docs/11`–`15`).
 
 ## 1. Answers to the research questions
 

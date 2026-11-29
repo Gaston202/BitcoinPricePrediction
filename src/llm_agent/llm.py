@@ -23,6 +23,10 @@ MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 PAID_ALLOWED = {"anthropic/claude-haiku-5.5"}
 # Local models served by Ollama (free, offline): model id "ollama/<name>", e.g. "ollama/qwen3:8b".
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
+# Local models served by Unsloth Studio (free, GPU): model id "studio/<repo>", e.g. "studio/unsloth/Inkling-2-Mini-GGUF".
+# The model must already be loaded in Studio. Inkling needs reasoning_effort "low": "none" breaks its JSON output.
+STUDIO_URL = os.environ.get("STUDIO_URL", "http://127.0.0.1:8888/v1/chat/completions")
+STUDIO_REASONING_EFFORT = os.environ.get("STUDIO_REASONING_EFFORT", "low")
 CACHE_PATH = config.DATA_DIR / "external" / "llm_agent_responses.jsonl"
 TIMEOUT = 180
 MAX_RETRIES = 8
@@ -56,7 +60,7 @@ def model_cache_path(model: str) -> Path:
     The two models used first (Nemotron, Haiku) keep the original shared file."""
     if model in (MODEL, "anthropic/claude-haiku-5.5"):
         return CACHE_PATH
-    slug = model.split("/")[-1].replace(":", "_")
+    slug = model.split("/")[-1].replace(":", "_").removesuffix("-GGUF")
     return CACHE_PATH.with_name(f"llm_agent_responses_{slug}.jsonl")
 
 
@@ -66,7 +70,8 @@ class CachedLLM:
         self.model = model or env_model()
         self.max_calls = max_calls   # stop before the free daily quota (1,000 requests) is reached
         cache_path = cache_path or model_cache_path(self.model)
-        self.local = self.model.startswith("ollama/")
+        self.studio = self.model.startswith("studio/")
+        self.local = self.model.startswith("ollama/") or self.studio
         if not (self.local or self.model.endswith(":free") or self.model in PAID_ALLOWED):
             raise ValueError(f"model {self.model} is neither free nor approved")
         self.reasoning = self.model.endswith(":free")   # paid model: answer directly, no hidden reasoning
@@ -126,7 +131,27 @@ class CachedLLM:
             time.sleep(5)
         raise RuntimeError("Ollama kept failing (is `ollama serve` running?)")
 
+    def _post_studio(self, system: str, user: str, max_tokens: int) -> tuple[str, dict]:
+        payload = {"model": self.model.removeprefix("studio/"), "temperature": 0, "seed": 0, "max_tokens": max_tokens + 2000,
+                   "reasoning_effort": STUDIO_REASONING_EFFORT,
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                data = self.session.post(STUDIO_URL, json=payload, timeout=TIMEOUT).json()
+                text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                if text.strip():
+                    u = data.get("usage") or {}
+                    return text, {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"),
+                                  "cost": 0.0}
+                logger.info("empty Studio answer %s, retry %d", str(data)[:150], attempt)
+            except (requests.RequestException, ValueError) as exc:
+                logger.info("Studio error %s, retry %d", type(exc).__name__, attempt)
+            time.sleep(5)
+        raise RuntimeError("Unsloth Studio kept failing (is the model loaded?)")
+
     def _post(self, system: str, user: str, max_tokens: int) -> str:
+        if self.studio:
+            return self._post_studio(system, user, max_tokens)
         if self.local:
             return self._post_ollama(system, user, max_tokens)
         # The model thinks before answering; its hidden reasoning counts against max_tokens, so cap the
