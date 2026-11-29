@@ -44,6 +44,9 @@ Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [
 >
 > **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 22-page beginner-friendly guide
 > from feature engineering to the trading agent, the news study and the honest verdict, with every key figure explained.
+> For the data steps (notebooks 01-04) in plain words, see the [beginner's guide](docs/00_beginner_guide.md).
+>
+> **Defense material:** [demo script](docs/defense/demo_script.md) and [jury Q&A](docs/defense/jury_qa.md).
 
 ## Quick start
 
@@ -99,6 +102,7 @@ data/
   interim/      cleaned 1h / 4h / 1D data (generated, gitignored)
   external/     frozen funding, Fear & Greed, news headlines and their sentiment scores (committed)
 docs/
+  00_beginner_guide.md           notebooks 01-04 explained for a newcomer: what, why, what we found
   01_business_understanding.md   objectives, success criteria, decisions log
   02_data_understanding.md       data quality and EDA findings
   04_data_preparation.md         label, split, 43 candidates, selection (16 kept) and why, PCA
@@ -112,6 +116,8 @@ docs/
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
   13_agent_evaluation.md         business criterion: baselines, bootstrap, deflated Sharpe, ablation, sensitivity,
                                   forward test, trend-backbone experiment
+  defense/                       demo script and jury Q&A for the oral defense
+  project_guide.pdf              the whole project in one document
 notebooks/
   01_data_collection.ipynb       source, metadata, data dictionary
   02_data_quality.ipynb          gaps, gap policy, outliers, resampling (EDA items 1, 5)
@@ -140,7 +146,6 @@ src/
                                   interactions), chronological split
   features/selection.py          train-only feature selection (ANOVA, MI, correlation) and PCA
   evaluation/baselines.py        majority, persistence, buy-and-hold metrics
-  evaluation/strategy.py         predicted-label -> position backtest vs. buy-and-hold
   evaluation/criteria.py         formal yes/no checks against the docs/01 success criteria
   evaluation/portfolio.py        paper-wallet simulation, 7 baseline strategies, Sharpe/Sortino/drawdown,
                                   paired block-bootstrap Sharpe test
@@ -150,16 +155,19 @@ src/
   evaluation/forward_test.py     frozen config + frozen inputs + run on the data after the snapshot
   evaluation/news_analysis.py    does news predict returns? (Spearman, Granger, event study)
   features/short_term.py         fast indicators, candle shape, intraday-from-1h features, candidate_pool
+  features/indicators.py         the papers' standard indicators, for the feature-set comparison (notebook 05)
   features/targets.py            binary / vol-scaled 3-class / triple-barrier targets
   modeling/train.py              9 candidate classifiers, ensembles, model-choice manifest
   modeling/tuning.py             Optuna search spaces
+  modeling/walk_forward.py       the four test windows and the per-window direction experiment
   modeling/multi_horizon.py      walk-forward: per-window selection, calibration, metrics, bootstrap, baselines
   modeling/range_model.py        next-day high/low regression (HAR + ML), 1D
   modeling/price_targets.py      next-bar high/low price levels with conformal bands, 5-day return (1h/4h)
+  visualization/style.py         shared chart style
+  visualization/final_figures.py report figures no notebook exports (agent pipeline, verdict, forward test)
 scripts/                         runnable experiments (direction, multi-horizon, range, agent evaluation)
 reports/results/                 saved experiment outputs read by notebooks 05-07
 dashboard/                       admin dashboard (python -m dashboard): FastAPI + Chart.js
-  visualization/style.py         shared chart style
 tests/                           pytest suite (runs in CI: .github/workflows/tests.yml)
 Makefile                         one-command pipeline: make test / data / news / sentiment / agent / notebooks
 ```

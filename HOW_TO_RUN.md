@@ -189,6 +189,17 @@ Get-ChildItem notebooks\0*.ipynb | ForEach-Object { jupyter nbconvert --to noteb
 
 Git Bash: `for nb in notebooks/0*.ipynb; do jupyter nbconvert --to notebook --execute --inplace "$nb"; done`
 
+### 10a. The slim prediction files that notebooks 05 and 06 read
+
+The experiments save every out-of-sample prediction locally (`*_predictions.parquet`, about 36 MB, gitignored).
+Two scripts cut them down to the committed files the notebooks read. Rerun them only after rerunning an
+experiment:
+
+| Script | Needs (local, from the experiment) | Writes (committed) | Read by |
+|---|---|---|---|
+| `python scripts/add_reversal_baseline.py` | `reports/results/multi_horizon/<h>_<target>_predictions.parquet` (`run_multi_horizon_experiment.py`) | `multi_horizon/predictions_slim.parquet` (selected models, with the hard predictions), plus the reversal-baseline columns of `*_wf.csv` / `*_ranking.csv` | `06_evaluation.ipynb` |
+| `python scripts/slim_price_predictions.py` | `reports/results/price_targets/<h>_{high,low}_next_predictions.parquet` (`run_price_targets_experiment.py`) | `price_targets/predictions_slim.parquet` (1h/4h high/low point forecasts and 10/50/90% bands) | `05_modeling.ipynb` |
+
 ## 10b. News sentiment and the agent evaluation
 
 The frozen inputs are committed (`data/external/`), so this step only reruns the experiments:
