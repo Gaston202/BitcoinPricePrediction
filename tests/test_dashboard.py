@@ -84,6 +84,7 @@ def test_dashboard_api_smoke():
         ov = client.get("/api/overview").json()
         assert ov["status"] == "ready", ov
         assert ov["backtests"] and ov["agent_now"]["plan"]["rating"] and len(ov["price"]) > 3000
+        assert ov["now"]["why"] and ov["freshness"][0]["name"] == "Prices"
         assert ov["evaluation"]["verdict"] and ov["built_at"]
         assert set(ov["news"]) == {t["news_scorer"] for t in ov["teams"].values() if t["news_scorer"]}
         assert {row["team"] for row in ov["backtests"]} == {ov["teams"][iv]["team"] for iv in ov["teams"]}
@@ -99,6 +100,7 @@ def test_dashboard_api_smoke():
         time.sleep(2)
         st = client.get("/api/session/state?since=0").json()
         assert st["next_index"] > 0 and st["records"]
+        assert "previous" in next(r for r in st["records"] if r["is_decision"])  # the timeline's "from" share
         assert client.get("/api/session/step/0").status_code == 200
         assert client.post("/api/session/stop").status_code == 200
         bad = client.post("/api/session/start", json={"mode": "replay", "interval": "1m"})

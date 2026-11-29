@@ -58,6 +58,13 @@ TEAMS: dict[str, list[str]] = {
     "hybrid_lexicon": CORE + ["sentiment", "news"],
 }
 TEAM_NEWS_SCORER = {"hybrid_llm": "llm", "hybrid_lexicon": "lexicon"}
+# What the dashboard, the report and the slides call each team; the code names stay in tooltips and files.
+TEAM_LABELS = {
+    "core": "Rules only",
+    "core+sentiment": "Rules + market sentiment",
+    "hybrid_llm": "Rules + sentiment + news (AI-scored)",
+    "hybrid_lexicon": "Rules + sentiment + news (word list)",
+}
 
 
 def available_teams() -> tuple[str, ...]:

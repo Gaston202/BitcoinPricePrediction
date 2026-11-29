@@ -152,6 +152,7 @@ class TradingSession:
                     "action": d.action,
                     "approved": d.approved,
                     "target": d.target_exposure,
+                    "previous": d.previous_exposure,
                     "exposure": self.graph.wallet.exposure(state.price),
                     "equity": self.graph.wallet.value(state.price),
                     "bh_equity": self._bh(state.price),

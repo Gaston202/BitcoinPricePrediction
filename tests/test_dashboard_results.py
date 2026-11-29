@@ -84,3 +84,102 @@ def test_days_the_llm_left_unrated_do_not_count_as_fresh():
     )
     status = news_status(scores, "llm", last_candle)
     assert status["last_day"] == "2026-11-10" and status["stale"]
+
+
+# --------------------------------------------------------------------------- the sentences the Overview leads with
+def _row(interval="4h", same=0.1, late=0.1, hold=-0.3, p=0.39, dd=-0.2, bh_dd=-0.5, beats_sma=False, trades=50):
+    row = {
+        "interval": interval,
+        "agent_sharpe": same,
+        "next_candle_sharpe": late,
+        "bh_sharpe": hold,
+        "p_value": p,
+        "agent_max_dd": dd,
+        "bh_max_dd": bh_dd,
+        "beats_sma": beats_sma,
+        "trades": trades,
+    }
+    row["passed"] = robust_business_criterion_met(same, late, hold)
+    return row
+
+
+def test_each_verdict_sentence_matches_its_numbers():
+    assert "even when every trade fills one 4-hour candle late" in results.row_headline(_row())
+    assert "Not statistically significant (p = 0.39)" in results.row_headline(_row())
+    assert "Significant (p = 0.01)" in results.row_headline(_row(p=0.01))
+    assert "fails if it fills one day later" in results.row_headline(_row("1D", late=-1.0))
+    assert "262 trades" in results.row_headline(_row("1h", same=-1.2, late=-1.2, trades=262))
+
+
+def test_the_headline_leads_with_the_verdict_and_its_qualifiers():
+    rows = [_row("1h", same=-1, late=-1), _row("4h"), _row("1D", late=-1)]
+    head = results.overall_headline(rows)
+    assert head["title"] == "Passes on 4-hour candles only, and not significantly."
+    assert "−20% vs −50%" in head["detail"] and "200-candle average" in head["detail"]
+    assert results.overall_headline([_row(same=-1, late=-1)])["title"] == "Fails on every candle size."
+    assert "SMA200" not in results.overall_headline([_row(beats_sma=True)])["detail"]
+
+
+def test_the_committed_results_give_the_documented_verdict():
+    summary = results.evaluation_summary()
+    assert summary["headline"]["title"].startswith("Passes on 4-hour candles only")
+    assert all(row["team_label"] and row["headline"] for row in summary["verdict"])
+    assert "Holding cash beat every strategy" in summary["forward_note"]
+
+
+def test_every_team_has_a_human_label():
+    from src.evaluation.agent_backtest import TEAM_LABELS, TEAMS
+
+    assert set(TEAM_LABELS) == set(TEAMS)
+
+
+# --------------------------------------------------------------------------- "right now" and input freshness
+def _report(name, score, confidence, point):
+    return {
+        "analyst": name,
+        "score": score,
+        "confidence": confidence,
+        "summary": f"Lean ({score:+.2f}). Main point: {point}",
+    }
+
+
+def test_now_summary_gives_the_strongest_confident_reason():
+    from src.agents.overview import now_summary
+
+    state = {
+        "timestamp": "2026-11-29T12:00:00+00:00",
+        "plan": {"rating": "Sell", "conviction": -0.76},
+        "decision": {"target_exposure": 0.0},
+        "reports": [
+            _report("trend", -0.7, 0.8, "price below its average"),
+            _report("news", 0.9, 0.0, "abstains"),  # no confidence: never the reason
+            _report("momentum", 0.2, 0.5, "RSI rising"),
+        ],
+    }
+    now = now_summary(state, "hybrid_lexicon")
+    assert now["why"] == "Price below its average; bears lead the debate (\u22120.76)."
+    assert (now["rating"], now["btc_share"], now["team_label"]) == ("Sell", 0.0, "Rules + sentiment + news (word list)")
+    state["plan"]["conviction"] = 0.01
+    assert "the debate is balanced" in now_summary(state, "core")["why"]
+
+
+def test_freshness_flags_stale_inputs_in_plain_words():
+    from src.agents.overview import freshness
+
+    now = pd.Timestamp("2026-11-29 18:00", tz="UTC")
+    news = {"lexicon": {"scorer": "lexicon", "last_day": "2026-11-26", "days_behind": 3, "stale": True}}
+    items = freshness(now - pd.Timedelta("1h"), None, news, {"4h": "hybrid_lexicon", "1D": "core"}, now)
+    states = {item["name"]: item["state"] for item in items}
+    assert states == {"Prices": "ok", "Fear & Greed": "off", "News (4h agent)": "stale"}
+    assert "Stale since 26 Nov 2026" in items[-1]["note"]
+    old_prices = freshness(now - pd.Timedelta("5h"), now, news, {}, now)
+    assert old_prices[0]["state"] == "stale" and len(old_prices) == 2  # no news team: no news row
+
+
+def test_figures_have_plain_sections_and_the_key_figures_flagged():
+    from src.agents.overview import KEY_FIGURES, figures
+
+    figs = figures()
+    assert [f["file"][:-4] for f in figs[: len(KEY_FIGURES)]] == list(KEY_FIGURES)
+    assert not any(f["key"] for f in figs[len(KEY_FIGURES) :])
+    assert all(f["caption"].endswith(".") and f["section"] != "Other" for f in figs)
