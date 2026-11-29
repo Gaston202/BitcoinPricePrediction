@@ -144,6 +144,7 @@ async function pollData() {
     if (!st.last_sync && st.ok) dot.className = "dot";
     $("#dataPill").title = st.ok ? `Auto-sync every ${Math.round(st.every_seconds / 60)} min` : (st.error || "");
     $("#syncBtn").disabled = !!st.syncing;
+    $("#syncBtn").hidden = !st.sync_allowed;
     if (lastSeenCandle && st.last_candle && st.last_candle !== lastSeenCandle) scheduleOverview(4000);
     lastSeenCandle = st.last_candle;
   } catch (e) { $("#dataText").textContent = "Dashboard server unreachable"; }

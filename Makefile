@@ -6,6 +6,7 @@
 #   make sentiment    lexicon scores; `make sentiment-llm` adds the LLM scores (needs OPENROUTER_API_KEY)
 #   make agent        agent experiments -> reports/results/agent/
 #   make forward      frozen agent on the data after the snapshot (frozen inputs)
+#   make seed         offline clone: copy the frozen Oct-Nov 2026 data into data/live/ (skipped once synced)
 #   make notebooks    execute every notebook in order
 #   make all          data -> sentiment -> agent -> notebooks -> test
 #   make docker-build the dashboard image (Replay mode, no secrets)
@@ -14,10 +15,10 @@
 
 PY ?= python
 IMAGE ?= btc-dashboard
-PORT ?= 7860
+DOCKER_PORT ?= 7860   # not PORT: many shells already export PORT for other tools
 NEWS_SOURCE ?= hn
 
-.PHONY: test lint data news sentiment sentiment-llm tune agent forward notebooks all docker-build docker-run space
+.PHONY: test lint data news sentiment sentiment-llm tune agent forward seed notebooks all docker-build docker-run space
 
 test:
 	$(PY) -m pytest -q
@@ -48,6 +49,9 @@ agent:
 forward:
 	$(PY) scripts/run_forward_test.py run
 
+seed:
+	$(PY) scripts/run_forward_test.py seed-live
+
 notebooks:
 	for nb in notebooks/0*.ipynb; do $(PY) -m jupyter nbconvert --to notebook --execute --inplace "$$nb" || exit 1; done
 
@@ -58,7 +62,7 @@ docker-build:
 
 # Published on 127.0.0.1 only: the dashboard has no login.
 docker-run: docker-build
-	docker run --rm -p 127.0.0.1:$(PORT):7860 --name $(IMAGE) $(IMAGE)
+	docker run --rm -p 127.0.0.1:$(DOCKER_PORT):7860 --name $(IMAGE) $(IMAGE)
 
 # Committed files only (git archive), so .env or local data can never be uploaded; the Space card replaces
 # README.md because Hugging Face reads the Space settings from its front matter.

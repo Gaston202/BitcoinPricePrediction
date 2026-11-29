@@ -155,22 +155,24 @@ def seed_live_data() -> int:
 
     data/live/ is not in git, so a new clone or a Docker image would otherwise start at the snapshot and Replay
     could not show the forward-test months without Binance. Funding and Fear & Greed get the snapshot history
-    plus the forward rows, like a real sync. Data a sync already downloaded is never overwritten.
+    plus the forward rows, like a real sync. Nothing happens once a real sync has run (it may have written
+    funding or Fear & Greed without new candles), and the candle file, which marks a finished seed, is written
+    last, so an interrupted seed is simply redone.
     """
-    if update.LIVE_CANDLES.exists() or not CANDLES_FILE.exists():
+    if update.LIVE_CANDLES.exists() or update.read_status().last_sync:
         return 0
+    if not CANDLES_FILE.exists():
+        raise FileNotFoundError(f"{CANDLES_FILE} is missing: the frozen forward-test data must be committed")
     candles = pd.read_parquet(CANDLES_FILE)
+    funding = _extend(external.load_funding(), FUNDING_FILE, "funding_rate")
+    fear_greed = _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
+    update.rebuild_latest(update.combined_raw(live=candles))
     update.LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    candles.to_parquet(update.LIVE_CANDLES)
-    _extend(external.load_funding(), FUNDING_FILE, "funding_rate").to_frame("funding_rate").to_parquet(
-        update.FUNDING_FILE
-    )
-    _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed").to_frame("fear_greed").to_parquet(
-        update.FEAR_GREED_FILE
-    )
+    funding.to_frame("funding_rate").to_parquet(update.FUNDING_FILE)
+    fear_greed.to_frame("fear_greed").to_parquet(update.FEAR_GREED_FILE)
     # No last_sync: the header then shows the data's real age instead of claiming a download happened.
     update.write_status(update.SyncStatus(last_candle=candles.index.max().isoformat(), live_candles=len(candles)))
-    update.rebuild_latest()
+    candles.to_parquet(update.LIVE_CANDLES)
     return len(candles)
 
 

@@ -129,3 +129,19 @@ def test_retry_after_a_failed_overview_reports_loading_not_the_old_error(monkeyp
     monkeypatch.setattr(dash.threading, "Thread", lambda **_kw: type("T", (), {"start": lambda self: None})())
     dash._rebuild_overview()
     assert dash._overview == {"status": "loading"}
+
+
+def test_a_read_only_server_refuses_to_sync(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import dashboard.app as dash
+    from src.data import update
+
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("sync must not run on a read-only server")
+
+    monkeypatch.setattr(dash, "SYNC_ALLOWED", False)
+    monkeypatch.setattr(update, "sync", must_not_run)
+    with TestClient(dash.app) as client:
+        assert client.post("/api/data/sync").status_code == 403
+        assert client.get("/api/data/status").json()["sync_allowed"] is False

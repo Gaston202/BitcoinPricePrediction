@@ -32,6 +32,9 @@ logger = logging.getLogger("dashboard")
 STATIC_DIR = Path(__file__).parent / "static"
 SYNC_EVERY = float(os.getenv("BTC_SYNC_EVERY", "300"))
 SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
+# A public demo (the Docker image) is read-only: no visitor can start a Binance download that changes the
+# data every other visitor sees.
+SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
 
 
 def _clean(obj: Any) -> Any:
@@ -132,11 +135,21 @@ def refresh_overview() -> JSONResponse:
 @app.get("/api/data/status")
 def data_status() -> JSONResponse:
     st = updater.status if SYNC_ENABLED else update.read_status()
-    return ok({**st.__dict__, "syncing": updater.running, "auto_sync": SYNC_ENABLED, "every_seconds": SYNC_EVERY})
+    return ok(
+        {
+            **st.__dict__,
+            "syncing": updater.running,
+            "auto_sync": SYNC_ENABLED,
+            "sync_allowed": SYNC_ALLOWED,
+            "every_seconds": SYNC_EVERY,
+        }
+    )
 
 
 @app.post("/api/data/sync")
 def data_sync() -> JSONResponse:
+    if not SYNC_ALLOWED:
+        raise HTTPException(403, "Data sync is disabled on this server: it shows the stored data only")
     if SYNC_ENABLED:
         updater.sync_now()
         return ok({"started": True})

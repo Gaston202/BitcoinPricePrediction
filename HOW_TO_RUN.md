@@ -85,6 +85,10 @@ Each sync only downloads what is missing: new hourly candles go to `data/live/` 
 `data/interim/btcusdt_{1h,4h,1D}_latest.parquet`. The frozen snapshot is never modified, so the notebooks stay
 reproducible. **The dashboard does this automatically**, so this step is optional.
 
+**No internet?** `make seed` (or `python scripts/run_forward_test.py seed-live`) copies the frozen forward-test data
+(Oct–Nov 2026, committed in `data/external/forward/`) into `data/live/`, so Replay shows those months offline. It
+does nothing once a real sync has run.
+
 ## 7. Run the admin dashboard and the agent team
 
 ```powershell
@@ -230,12 +234,13 @@ test tools), runs as a non-root user (uid 1000) and has a health check on `/api/
 
 ```bash
 make docker-run              # builds the image, then serves http://127.0.0.1:7860 (Ctrl+C to stop)
-make docker-run PORT=8080    # another local port
+make docker-run DOCKER_PORT=8080   # another local port
 ```
 
 | Setting | Default in the image | Change it with |
 |---|---|---|
 | Background Binance sync | off (`BTC_SYNC=0`) | `docker run -e BTC_SYNC=1 ...` (needs internet; Live mode always does) |
+| **Sync now** button | hidden, and the API refuses it (`BTC_ALLOW_SYNC=0`): visitors can't change the shared data | `docker run -e BTC_ALLOW_SYNC=1 ...` |
 | Port inside the container | `7860` (`PORT`) | `docker run -e PORT=8000 -p 127.0.0.1:8000:8000 ...` |
 | Secrets | none: `.env` is excluded by `.dockerignore` and no variable is needed | — |
 

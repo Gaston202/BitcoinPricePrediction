@@ -22,7 +22,8 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=7860 \
-    BTC_SYNC=0
+    BTC_SYNC=0 \
+    BTC_ALLOW_SYNC=0
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 RUN chown app:app /app

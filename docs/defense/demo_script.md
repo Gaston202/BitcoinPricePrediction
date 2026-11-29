@@ -7,6 +7,7 @@ works without internet, so there is no plan B to switch to halfway through.
 ## Before the session (10 minutes earlier)
 
 ```bash
+make seed                              # once, on a fresh clone: adds the Oct–Nov 2026 data offline
 python -m dashboard --no-sync          # stored data only: nothing can change during the demo
 ```
 

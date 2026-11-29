@@ -62,7 +62,7 @@ def step_run() -> None:
 
 def step_seed_live() -> None:
     added = ft.seed_live_data()
-    print(f"Seeded data/live/ with {added} frozen candles" if added else "data/live/ already has data: left as is")
+    print(f"Seeded data/live/ with {added} frozen candles" if added else "data/live/ already synced: left as is")
 
 
 def main() -> None:
