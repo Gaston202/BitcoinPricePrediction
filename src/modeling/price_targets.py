@@ -21,7 +21,6 @@ import numpy as np
 import optuna
 import pandas as pd
 from lightgbm import LGBMRegressor
-from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.feature_selection import f_regression, mutual_info_regression
@@ -214,7 +213,7 @@ def select_regression_features(X_tr, y_tr, X_val, y_val, counts=FEATURE_COUNTS, 
     )
     noise = (pval > ANOVA_ALPHA) & (mi <= np.quantile(null, NOISE_QUANTILE, axis=0))
     mi_s = pd.Series(mi, index=cols)
-    keep = [c for c, n in zip(cols, noise) if not n]
+    keep = [c for c, n in zip(cols, noise, strict=True) if not n]
     corr = Xs[keep].corr(method="spearman")
     keep = [c for c in keep if c not in drop_correlated(corr, mi_s, CORR_THRESHOLD)]
     ranked = list(mi_s[keep].sort_values(ascending=False).index)
@@ -394,7 +393,7 @@ def quarterly_scores(data, close, target, cols, params, shift, bar_hours, start,
     if not edges or edges[0] > start:
         edges = [start] + edges
     edges.append(end + pd.Timedelta(seconds=1))
-    for q0, q1 in zip(edges[:-1], edges[1:]):
+    for q0, q1 in zip(edges[:-1], edges[1:], strict=True):
         tr, _, _ = window_splits(data, q0, end, embargo=h)
         q = data.loc[(data.index >= q0) & (data.index < q1)]
         if len(q) < 50:

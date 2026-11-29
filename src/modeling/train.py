@@ -9,8 +9,8 @@ unbiased read of generalization at the end.
 from __future__ import annotations
 
 import itertools
-import os
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -255,7 +255,7 @@ def tune_class_weights(
         pred = np.array(class_order)[(proba * w).argmax(axis=1)]
         f1 = macro_f1(y_val, pred)
         if f1 > best["macro_f1"]:
-            best = {"weights": dict(zip(class_order, w.tolist())), "macro_f1": f1}
+            best = {"weights": dict(zip(class_order, w.tolist(), strict=True)), "macro_f1": f1}
     return best
 
 

@@ -101,7 +101,7 @@ def test_rank_models_orders_by_windows_won_then_mean_f1_then_auc():
         ("b", [0.45, 0.35], [0.60, 0.60], [0.36, 0.40]),
         ("c", [0.37, 0.35], [0.52, 0.52], [0.36, 0.34]),
     ]:
-        for w, (f1, auc, p) in enumerate(zip(f1s, aucs, per)):
+        for w, (f1, auc, p) in enumerate(zip(f1s, aucs, per, strict=True)):
             rows.append(
                 {
                     "window": f"w{w}",

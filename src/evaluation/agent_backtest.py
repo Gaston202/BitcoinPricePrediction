@@ -84,7 +84,7 @@ class MarketData:
     p_up: dict[pd.Timestamp, pd.Series] = field(default_factory=dict)  # window start -> 1h quant P(up)
 
     @classmethod
-    def build(cls, intervals=INTERVALS, scorers=("llm", "lexicon")) -> "MarketData":
+    def build(cls, intervals=INTERVALS, scorers=("llm", "lexicon")) -> MarketData:
         frames = price_frames()
         funding, fear_greed = load_funding(), load_fear_greed()
         tables = {}

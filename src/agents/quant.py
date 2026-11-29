@@ -30,7 +30,7 @@ CAL_SHARE = 0.15
 MAX_TRAIN_ROWS = 40_000  # most recent ~4.5 years of hourly candles keeps training to seconds
 MIN_TRAIN_ROWS = 2_000
 _lock = threading.Lock()
-_cache: dict[str, "QuantModel"] = {}
+_cache: dict[str, QuantModel] = {}
 
 
 def load_choice() -> dict:

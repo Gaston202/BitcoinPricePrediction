@@ -63,7 +63,7 @@ def tune_presets(data: MarketData, intervals=INTERVALS, team: str = "core") -> p
     for iv in intervals:
         seg = _segment(data, iv, DEV, team)
         for values in itertools.product(*PRESET_GRID.values()):
-            params = dict(zip(PRESET_GRID, values))
+            params = dict(zip(PRESET_GRID, values, strict=True))
             _, sim = run_agent(seg, iv, team, **params)
             rows.append({"interval": iv, **params, **performance(sim, iv)})
     return pd.DataFrame(rows)

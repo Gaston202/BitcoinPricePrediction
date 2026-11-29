@@ -21,7 +21,7 @@ close[t] and executed at close[t]; it earns the return from close[t] to close[t+
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -58,7 +58,7 @@ def simulate_exposure(
     target = target.reindex(close.index).shift(delay_bars).clip(0, 1)
     wallet = Wallet(cash=initial_cash, fee=fee + slippage_bps / 1e4)
     rows = []
-    for ts, price, tgt in zip(close.index, close.to_numpy(), target.to_numpy()):
+    for ts, price, tgt in zip(close.index, close.to_numpy(), target.to_numpy(), strict=True):
         if not np.isnan(tgt) and abs(tgt - wallet.exposure(price)) > max(band, 1e-9):
             wallet.rebalance(float(tgt), float(price), ts.isoformat())
         rows.append((ts, price, wallet.exposure(price), wallet.value(price), wallet.fees_paid, len(wallet.trades)))

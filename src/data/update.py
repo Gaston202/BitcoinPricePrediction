@@ -211,7 +211,7 @@ class BackgroundUpdater:
     def on_new_data(self, fn) -> None:
         self._listeners.append(fn)
 
-    def start(self) -> "BackgroundUpdater":
+    def start(self) -> BackgroundUpdater:
         self._thread.start()
         return self
 

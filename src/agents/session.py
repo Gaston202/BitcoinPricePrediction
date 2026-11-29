@@ -105,7 +105,7 @@ class TradingSession:
         self.total_steps: int | None = None
         self.history: list[dict] = []
         self.records: list[dict] = []
-        self.states: "OrderedDict[int, dict]" = OrderedDict()
+        self.states: OrderedDict[int, dict] = OrderedDict()
         self.notes: list[str] = []
         self._news: tuple[str, pd.DataFrame] | None = None
         self.started_at = pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")
@@ -114,7 +114,7 @@ class TradingSession:
         self._thread = threading.Thread(target=self._run, daemon=True, name="agent-session")
 
     # ------------------------------------------------------------------ control
-    def start(self) -> "TradingSession":
+    def start(self) -> TradingSession:
         self._thread.start()
         return self
 
@@ -235,7 +235,7 @@ class TradingSession:
         )
         step = pd.Timedelta(self.interval)
         delay = 1.0 / self.speed
-        for ts, row in zip(seg.index, seg.to_dict("records")):
+        for ts, row in zip(seg.index, seg.to_dict("records"), strict=True):
             if self._stop.is_set():
                 return
             self._decide(row, ts + step)  # decided when the candle closes

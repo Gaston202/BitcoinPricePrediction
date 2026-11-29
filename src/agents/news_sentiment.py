@@ -330,7 +330,9 @@ class LLMScorer:
             rated = parse_llm_json(text, len(days))
         except ValueError:  # malformed JSON (json.JSONDecodeError is a ValueError)
             return self._rescore_in_halves(days)
-        return [{"day": day, "n_headlines": len(titles), **r} for (day, titles), r in zip(days.items(), rated)]
+        return [
+            {"day": day, "n_headlines": len(titles), **r} for (day, titles), r in zip(days.items(), rated, strict=True)
+        ]
 
     def _rescore_in_halves(self, days: dict[pd.Timestamp, list[str]]) -> list[dict]:
         """A long answer occasionally comes back as broken JSON: ask again for each half.

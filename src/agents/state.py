@@ -99,7 +99,7 @@ class AgentState:
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        for r, rep in zip(d["reports"], self.reports):
-            for e, ev in zip(r["evidence"], rep.evidence):
+        for r, rep in zip(d["reports"], self.reports, strict=True):
+            for e, ev in zip(r["evidence"], rep.evidence, strict=True):
                 e["weight"] = ev.weight
         return d

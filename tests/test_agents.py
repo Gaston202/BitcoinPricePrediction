@@ -190,7 +190,7 @@ def test_graph_propagate_returns_a_full_state():
     ind = compute_indicators(_bars())
     g = TradingAgentsGraph({"analysts": ["trend", "momentum", "volatility", "volume"]}, "4h")
     state = None
-    for ts, row in zip(ind.index[-50:], ind.iloc[-50:].to_dict("records")):
+    for ts, row in zip(ind.index[-50:], ind.iloc[-50:].to_dict("records"), strict=True):
         state = g.propagate(row, ts)
     d = state.to_dict()
     assert d["plan"]["rating"] in RATINGS and d["decision"]["action"] in ("BUY", "SELL", "HOLD")
@@ -280,7 +280,7 @@ def test_kill_switch_fires_once_and_resets_the_drawdown_after_the_pause():
     prices = list(np.linspace(100, 70, 40)) + [70.0 - 0.01 * i for i in range(80)]  # crash, then drift lower
     ts = pd.date_range("2024-01-01", periods=len(prices), freq="4h", tz="UTC")
     kills = []
-    for t, p in zip(ts, prices):
+    for t, p in zip(ts, prices, strict=True):
         s = g.propagate(_flat_uptrend_row(p), t)
         if any(r.startswith("KILL SWITCH") for r in s.decision.reasons):
             kills.append(t)
@@ -294,7 +294,7 @@ def test_take_profit_is_not_bought_back_on_the_next_candle():
     g = TradingAgentsGraph(cfg, "4h")
     prices = [100.0] * 3 + list(np.linspace(100, 110, 20))  # steady rally: take-profit hits
     ts = pd.date_range("2024-01-01", periods=len(prices), freq="4h", tz="UTC")
-    for t, p in zip(ts, prices):
+    for t, p in zip(ts, prices, strict=True):
         g.propagate(_flat_uptrend_row(p), t)
     sides = [t["side"] for t in g.wallet.trades]
     first_tp = next(i for i, t in enumerate(g.wallet.trades) if "TAKE-PROFIT" in t["reason"])

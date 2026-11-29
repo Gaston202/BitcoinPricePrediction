@@ -170,7 +170,7 @@ def run_backtest(
     graph = TradingAgentsGraph(cfg, interval)
     rows = []
     peak = graph.cfg["initial_cash"]
-    for ts, row in zip(ind.index, ind.to_dict("records")):
+    for ts, row in zip(ind.index, ind.to_dict("records"), strict=True):
         s = graph.propagate(row, ts)
         eq = graph.wallet.value(s.price)
         peak = max(peak, eq)

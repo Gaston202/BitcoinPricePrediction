@@ -11,7 +11,7 @@ because with ~2k daily rows simpler models won in Chen et al. (2020)
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 import optuna
 import pandas as pd

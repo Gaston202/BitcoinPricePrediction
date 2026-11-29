@@ -73,7 +73,7 @@ def main() -> None:
             classes = classes_for(t)
             pcols = [f"p_{int(c)}" for c in classes]
             extra, ambiguous = [], 0
-            for i, r in wf.iterrows():
+            for _i, r in wf.iterrows():
                 g = preds[(preds.window == r.window) & (preds.model == r.model)].sort_index()
                 y = g["y"].to_numpy()
                 pred, n_match = recover_pred(g[pcols].to_numpy(), y, classes, r.cal_f1)

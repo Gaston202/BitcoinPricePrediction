@@ -97,7 +97,10 @@ def test_calendar_features_are_cyclical_and_flag_weekends():
     # On the unit circle Sunday sits next to Monday, unlike the raw 6 vs 0.
     monday, sunday = out.iloc[0], out.iloc[6]
     tuesday = out.iloc[1]
-    dist = lambda a, b: np.hypot(a["dow_sin"] - b["dow_sin"], a["dow_cos"] - b["dow_cos"])
+
+    def dist(a, b):
+        return np.hypot(a["dow_sin"] - b["dow_sin"], a["dow_cos"] - b["dow_cos"])
+
     assert dist(monday, sunday) == pytest.approx(dist(monday, tuesday))
 
 

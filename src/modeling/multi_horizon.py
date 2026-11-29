@@ -373,7 +373,7 @@ def quarterly_scores(features, builder, target, k, cols, model, start, end, clas
     edges.append(end + pd.Timedelta(seconds=1))
     h = builder.horizon
     last_ret = np.log(builder.close / builder.close.shift(h))
-    for q0, q1 in zip(edges[:-1], edges[1:]):
+    for q0, q1 in zip(edges[:-1], edges[1:], strict=True):
         tr, va, _ = window_splits(features, q0, end, embargo=h)
         q = features.loc[(features.index >= q0) & (features.index < q1)]
         parts = []

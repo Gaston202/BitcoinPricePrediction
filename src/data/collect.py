@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -117,7 +117,7 @@ def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Tim
         "first_open_time": df.index.min().isoformat(),
         "last_open_time": df.index.max().isoformat(),
         "row_count": len(df),
-        "collected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "collected_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "source": "Binance REST /api/v3/klines via python-binance",
         "python_binance_version": version("python-binance"),
     }
