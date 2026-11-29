@@ -85,13 +85,25 @@ class MarketData:
 
     @classmethod
     def build(cls, intervals=INTERVALS, scorers=("llm", "lexicon")) -> MarketData:
-        frames = price_frames()
-        funding, fear_greed = load_funding(), load_fear_greed()
+        """The frozen evaluation inputs: price snapshot + data/external/."""
+        news = {scorer: load_sentiment(scorer) for scorer in scorers}
+        return cls.from_inputs(price_frames(), load_funding(), load_fear_greed(), news, intervals)
+
+    @classmethod
+    def from_inputs(
+        cls,
+        frames: dict[str, pd.DataFrame],
+        funding: pd.Series,
+        fear_greed: pd.Series,
+        news: dict[str, pd.DataFrame],
+        intervals=INTERVALS,
+    ) -> MarketData:
+        """Indicator tables from explicit inputs, so other periods (the forward test) reuse this exact path."""
         tables = {}
         for iv in intervals:
             base = attach_sentiment(compute_indicators(frames[iv].dropna(subset=["close"])), funding, fear_greed)
-            for scorer in scorers:
-                tables[(iv, scorer)] = attach_news(base, load_sentiment(scorer))
+            for scorer, sentiment in news.items():
+                tables[(iv, scorer)] = attach_news(base, sentiment)
         return cls(frames, tables)
 
     def table(self, interval: str, scorer: str = "llm") -> pd.DataFrame:
@@ -115,8 +127,20 @@ def window_bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
 def window_table(
     data: MarketData, interval: str, window: str, team: str = "core", use_quant: bool = True
 ) -> pd.DataFrame:
-    """The indicator rows of one window, ready for the agent and the baselines."""
+    """The indicator rows of one named window, ready for the agent and the baselines."""
     start, end = window_bounds(window)
+    return segment(data, interval, start, end, team, use_quant)
+
+
+def segment(
+    data: MarketData,
+    interval: str,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    team: str = "core",
+    use_quant: bool = True,
+) -> pd.DataFrame:
+    """The indicator rows of [start, end]; on 1h the quant model is trained on candles before `start`."""
     ind = data.table(interval, TEAM_NEWS_SCORER.get(team, "llm"))
     if interval == "1h" and use_quant:
         # The features and model depend only on the start, not on the team: compute them once.
