@@ -51,8 +51,12 @@ def compute_indicators(bars: pd.DataFrame) -> pd.DataFrame:
     return out.replace([np.inf, -np.inf], np.nan)
 
 
-def attach_sentiment(ind: pd.DataFrame, funding: pd.Series | None = None,
-                     fear_greed: pd.Series | None = None, long_short: pd.Series | None = None) -> pd.DataFrame:
+def attach_sentiment(
+    ind: pd.DataFrame,
+    funding: pd.Series | None = None,
+    fear_greed: pd.Series | None = None,
+    long_short: pd.Series | None = None,
+) -> pd.DataFrame:
     """As-of join of slower sentiment series onto the candles (only values already published)."""
     out = ind.copy()
     for name, series in (("funding_rate", funding), ("fear_greed", fear_greed), ("long_short_ratio", long_short)):
@@ -64,9 +68,11 @@ def attach_sentiment(ind: pd.DataFrame, funding: pd.Series | None = None,
         # value known at candle close: as-of the candle's open + 1 bar is approximated by its index
         out[name] = s.reindex(out.index.union(s.index)).ffill().reindex(out.index)
     if "funding_rate" in out:
-        out["funding_avg_3"] = (funding.sort_index().rolling(3).mean()
-                                .reindex(out.index.union(funding.index)).ffill().reindex(out.index)
-                                if funding is not None and len(funding) else np.nan)
+        out["funding_avg_3"] = (
+            funding.sort_index().rolling(3).mean().reindex(out.index.union(funding.index)).ffill().reindex(out.index)
+            if funding is not None and len(funding)
+            else np.nan
+        )
     return out
 
 
@@ -83,8 +89,15 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
     3-day window as news_score_3d (mean confidence and latest reason of its informative days).
     """
     out = ind.copy()
-    cols = ["news_score", "news_score_3d", "news_confidence", "news_count", "news_reason",
-            "news_confidence_3d", "news_reason_3d"]
+    cols = [
+        "news_score",
+        "news_score_3d",
+        "news_confidence",
+        "news_count",
+        "news_reason",
+        "news_confidence_3d",
+        "news_reason_3d",
+    ]
     if sentiment is None or len(sentiment) == 0:
         for c in cols:
             out[c] = np.nan
@@ -100,17 +113,21 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
     last_day = pd.Series(daily.index, index=daily.index).where(informative).ffill()
     reason_3d = daily["reason"].where(informative).ffill()
     reason_3d[(daily.index.to_series() - last_day) >= window] = np.nan
-    table = pd.DataFrame({
-        "news_score": score,
-        # Calendar window: days without headlines have no row, so a 3-row window could span a week.
-        "news_score_3d": score.rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
-        "news_confidence": daily["confidence"],
-        "news_count": daily["n_headlines"].astype(float),
-        "news_reason": daily["reason"],
-        "news_confidence_3d": daily["confidence"].where(informative)
-                              .rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
-        "news_reason_3d": reason_3d,
-    })
+    table = pd.DataFrame(
+        {
+            "news_score": score,
+            # Calendar window: days without headlines have no row, so a 3-row window could span a week.
+            "news_score_3d": score.rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
+            "news_confidence": daily["confidence"],
+            "news_count": daily["n_headlines"].astype(float),
+            "news_reason": daily["reason"],
+            "news_confidence_3d": daily["confidence"]
+            .where(informative)
+            .rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1)
+            .mean(),
+            "news_reason_3d": reason_3d,
+        }
+    )
     table.index = table.index + pd.Timedelta("1D")  # usable from the next midnight
     # As-of join: each candle takes the latest table row as it is. Unlike ffill() on the union,
     # this keeps the NaN of an uninformative day instead of filling it with an older score.

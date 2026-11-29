@@ -14,38 +14,63 @@ from src.agents.state import AnalystReport, DebateTurn, Evidence, ResearchPlan
 
 # (tag of the attacked argument, condition on the market, discount, how the attacker says it)
 BEAR_REBUTTALS = [
-    ("oversold", lambda m: m["downtrend"], 0.5,
-     "Oversold readings in a downtrend are a falling knife - they can stay oversold."),
-    ("breakout_up", lambda m: not m["volume_confirms_up"], 0.5,
-     "The breakout came without a volume spike - many such breakouts fail."),
-    ("trend_up", lambda m: m["overbought"], 0.6,
-     "The uptrend is real but already overbought - late entries carry poor reward/risk."),
-    ("flow_up", lambda m: m["downtrend"], 0.7,
-     "Buy pressure inside a downtrend is usually short covering."),
-    ("model", lambda m: True, 0.8,
-     "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly."),
-    ("news_up", lambda m: m["overbought"], 0.6,
-     "Good news into an overbought market is usually already priced in."),
-    ("*", lambda m: m["turbulent"], 0.8,
-     "Volatility is elevated, so every bullish signal is noisier than usual."),
+    (
+        "oversold",
+        lambda m: m["downtrend"],
+        0.5,
+        "Oversold readings in a downtrend are a falling knife - they can stay oversold.",
+    ),
+    (
+        "breakout_up",
+        lambda m: not m["volume_confirms_up"],
+        0.5,
+        "The breakout came without a volume spike - many such breakouts fail.",
+    ),
+    (
+        "trend_up",
+        lambda m: m["overbought"],
+        0.6,
+        "The uptrend is real but already overbought - late entries carry poor reward/risk.",
+    ),
+    ("flow_up", lambda m: m["downtrend"], 0.7, "Buy pressure inside a downtrend is usually short covering."),
+    (
+        "model",
+        lambda m: True,
+        0.8,
+        "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly.",
+    ),
+    ("news_up", lambda m: m["overbought"], 0.6, "Good news into an overbought market is usually already priced in."),
+    ("*", lambda m: m["turbulent"], 0.8, "Volatility is elevated, so every bullish signal is noisier than usual."),
 ]
 BULL_REBUTTALS = [
-    ("overbought", lambda m: m["uptrend"], 0.5,
-     "Overbought in a strong uptrend just means strength - trends stay overbought."),
-    ("breakout_down", lambda m: not m["volume_confirms_down"], 0.5,
-     "The breakdown had no volume behind it - sellers are not committed."),
-    ("trend_down", lambda m: m["oversold"], 0.6,
-     "The downtrend is stretched and oversold - selling here means selling the low."),
-    ("flow_down", lambda m: m["uptrend"], 0.7,
-     "Sell pressure inside an uptrend is profit taking, not distribution."),
-    ("crowded_long", lambda m: m["uptrend"], 0.7,
-     "Crowded longs matter less while the trend keeps pushing up."),
-    ("model", lambda m: True, 0.8,
-     "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly."),
-    ("news_down", lambda m: m["oversold"], 0.6,
-     "Bad news after a sell-off this deep is usually already priced in."),
-    ("*", lambda m: m["turbulent"], 0.8,
-     "Volatility is elevated, so every bearish signal is noisier than usual."),
+    (
+        "overbought",
+        lambda m: m["uptrend"],
+        0.5,
+        "Overbought in a strong uptrend just means strength - trends stay overbought.",
+    ),
+    (
+        "breakout_down",
+        lambda m: not m["volume_confirms_down"],
+        0.5,
+        "The breakdown had no volume behind it - sellers are not committed.",
+    ),
+    (
+        "trend_down",
+        lambda m: m["oversold"],
+        0.6,
+        "The downtrend is stretched and oversold - selling here means selling the low.",
+    ),
+    ("flow_down", lambda m: m["uptrend"], 0.7, "Sell pressure inside an uptrend is profit taking, not distribution."),
+    ("crowded_long", lambda m: m["uptrend"], 0.7, "Crowded longs matter less while the trend keeps pushing up."),
+    (
+        "model",
+        lambda m: True,
+        0.8,
+        "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly.",
+    ),
+    ("news_down", lambda m: m["oversold"], 0.6, "Bad news after a sell-off this deep is usually already priced in."),
+    ("*", lambda m: m["turbulent"], 0.8, "Volatility is elevated, so every bearish signal is noisier than usual."),
 ]
 
 
@@ -53,6 +78,7 @@ def market_conditions(row: dict) -> dict:
     def val(k, default=float("nan")):
         v = row.get(k)
         return default if v is None else v
+
     e20, e50, rsi = val("ema20"), val("ema50"), val("rsi14", 50)
     vz, cd = val("volume_z", 0), val("candle_dir", 0)
     return {
@@ -86,17 +112,25 @@ def _rebut(attacker: str, items: list[tuple[Evidence, float]], rules, market: di
             if (tag == ev.tag or tag == "*") and cond(market):
                 used.add(id(ev))
                 ev.discounted *= discount
-                return f"On \"{ev.text}\" ({ev.analyst}): {line} (argument weight x{discount})"
+                return f'On "{ev.text}" ({ev.analyst}): {line} (argument weight x{discount})'
         used.add(id(ev))
-        return f"Accepts \"{ev.text}\" ({ev.analyst}) - no counter-argument applies."
+        return f'Accepts "{ev.text}" ({ev.analyst}) - no counter-argument applies.'
     return "Has no further points to attack."
 
 
 def rate(conviction: float, t: dict) -> str:
     """Research manager's 5-tier scale (TradingAgents: Buy / Overweight / Hold / Underweight / Sell)."""
-    return ("Buy" if conviction >= t["buy"] else "Overweight" if conviction >= t["overweight"]
-            else "Sell" if conviction <= t["sell"] else "Underweight" if conviction <= t["underweight"]
-            else "Hold")
+    return (
+        "Buy"
+        if conviction >= t["buy"]
+        else "Overweight"
+        if conviction >= t["overweight"]
+        else "Sell"
+        if conviction <= t["sell"]
+        else "Underweight"
+        if conviction <= t["underweight"]
+        else "Hold"
+    )
 
 
 def run_debate(reports: list[AnalystReport], row: dict, max_rounds: int, thresholds: dict) -> ResearchPlan:
@@ -124,6 +158,8 @@ def run_debate(reports: list[AnalystReport], row: dict, max_rounds: int, thresho
     conviction = 0.0 if total == 0 else (bull_s - bear_s) / total * min(1.0, total / 0.8)
     rating = rate(conviction, thresholds)
     winner = "bull" if bull_s > bear_s else "bear" if bear_s > bull_s else "neither"
-    rationale = (f"After {max_rounds} round(s), bull case {bull_s:.2f} vs bear case {bear_s:.2f} "
-                 f"-> net conviction {conviction:+.2f}: the {winner} side carried the debate. Rating: {rating}.")
+    rationale = (
+        f"After {max_rounds} round(s), bull case {bull_s:.2f} vs bear case {bear_s:.2f} "
+        f"-> net conviction {conviction:+.2f}: the {winner} side carried the debate. Rating: {rating}."
+    )
     return ResearchPlan(rating, float(conviction), float(bull_s), float(bear_s), rationale, debate)

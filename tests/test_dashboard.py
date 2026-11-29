@@ -15,8 +15,13 @@ os.environ["BTC_SYNC"] = "0"  # never hit the network from the test suite
 def test_replay_session_runs_the_whole_period():
     from src.agents.session import TradingSession
 
-    s = TradingSession(mode="replay", interval="1D", period="365d", speed=500,
-                       cfg={"analysts": ["trend", "momentum", "volatility", "volume"]}).start()
+    s = TradingSession(
+        mode="replay",
+        interval="1D",
+        period="365d",
+        speed=500,
+        cfg={"analysts": ["trend", "momentum", "volatility", "volume"]},
+    ).start()
     s.join(timeout=120)
     st = s.snapshot()
     assert st["status"] == "finished", st["message"]
@@ -49,8 +54,13 @@ def test_live_session_with_a_fake_exchange():
         def fetch_long_short_ratio():
             raise RuntimeError("not in tests")
 
-    s = TradingSession(mode="live", interval="1m", poll_seconds=0.05, market=FakeExchange,
-                       cfg={"analysts": ["trend", "momentum", "volume"]}).start()
+    s = TradingSession(
+        mode="live",
+        interval="1m",
+        poll_seconds=0.05,
+        market=FakeExchange,
+        cfg={"analysts": ["trend", "momentum", "volume"]},
+    ).start()
     deadline = time.time() + 60
     while time.time() < deadline and s.snapshot()["next_index"] < 5:
         time.sleep(0.1)
@@ -77,8 +87,10 @@ def test_dashboard_api_smoke():
         assert client.get(f"/figures/{ov['figures'][0]['file']}").status_code == 200
         assert "last_candle" in client.get("/api/data/status").json()
 
-        r = client.post("/api/session/start", json={"mode": "replay", "interval": "1D", "period": "90d", "speed": 500,
-                                                    "analysts": ["trend", "momentum"]})
+        r = client.post(
+            "/api/session/start",
+            json={"mode": "replay", "interval": "1D", "period": "90d", "speed": 500, "analysts": ["trend", "momentum"]},
+        )
         assert r.status_code == 200, r.text
         time.sleep(2)
         st = client.get("/api/session/state?since=0").json()

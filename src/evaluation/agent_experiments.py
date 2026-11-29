@@ -22,11 +22,23 @@ import pandas as pd
 from src import config
 from src.agents.config import INTERVAL_PRESETS
 from src.evaluation.agent_backtest import (
-    DEVELOPMENT, INTERVALS, TEAMS, WINDOWS, MarketData, available_teams, run_agent, trade_targets,
+    DEVELOPMENT,
+    INTERVALS,
+    TEAMS,
+    WINDOWS,
+    MarketData,
+    available_teams,
+    run_agent,
+    trade_targets,
     window_table,
 )
 from src.evaluation.portfolio import (
-    STRATEGIES, bar_returns, performance, run_baseline, sharpe_difference_test, simulate_exposure,
+    STRATEGIES,
+    bar_returns,
+    performance,
+    run_baseline,
+    sharpe_difference_test,
+    simulate_exposure,
 )
 
 RESULTS_DIR = config.PROJECT_ROOT / "reports" / "results" / "agent"
@@ -60,9 +72,14 @@ def tune_presets(data: MarketData, intervals=INTERVALS, team: str = "core") -> p
 def best_presets(grid: pd.DataFrame) -> dict[str, dict]:
     """The highest-Sharpe grid point per interval, in INTERVAL_PRESETS format."""
     best = grid.loc[grid.groupby("interval")["sharpe"].idxmax()]
-    return {r.interval: {"conviction_smoothing": int(r.conviction_smoothing),
-                         "min_hold_bars": int(r.min_hold_bars),
-                         "min_rebalance": float(r.min_rebalance)} for r in best.itertuples()}
+    return {
+        r.interval: {
+            "conviction_smoothing": int(r.conviction_smoothing),
+            "min_hold_bars": int(r.min_hold_bars),
+            "min_rebalance": float(r.min_rebalance),
+        }
+        for r in best.itertuples()
+    }
 
 
 # --------------------------------------------------------------------------- 2. team
@@ -79,11 +96,17 @@ def select_team(data: MarketData, intervals=INTERVALS, teams=None) -> tuple[pd.D
 
 def save_selection(chosen: dict, presets: dict) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    SELECTION_FILE.write_text(json.dumps({
-        "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
-        "rule": "highest Sharpe on the development period",
-        "team": chosen, "presets": presets,
-    }, indent=2))
+    SELECTION_FILE.write_text(
+        json.dumps(
+            {
+                "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
+                "rule": "highest Sharpe on the development period",
+                "team": chosen,
+                "presets": presets,
+            },
+            indent=2,
+        )
+    )
 
 
 def load_selection() -> dict:
@@ -91,8 +114,9 @@ def load_selection() -> dict:
 
 
 # --------------------------------------------------------------------------- 3. evaluation
-def evaluate(data: MarketData, chosen: dict, intervals=INTERVALS, windows=tuple(WINDOWS),
-             teams=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def evaluate(
+    data: MarketData, chosen: dict, intervals=INTERVALS, windows=tuple(WINDOWS), teams=None
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(metrics, sharpe tests, equity curves) for every team and baseline on every window."""
     teams = teams or available_teams()
     metrics, tests, curves = [], [], []
@@ -103,8 +127,16 @@ def evaluate(data: MarketData, chosen: dict, intervals=INTERVALS, windows=tuple(
             seg = _segment(data, iv, win, team)
             _, sim = run_agent(seg, iv, team)
             name = f"agent:{team}"
-            metrics.append({"interval": iv, "window": win, "sample": sample, "strategy": name,
-                            "selected": team == chosen.get(iv), **performance(sim, iv)})
+            metrics.append(
+                {
+                    "interval": iv,
+                    "window": win,
+                    "sample": sample,
+                    "strategy": name,
+                    "selected": team == chosen.get(iv),
+                    **performance(sim, iv),
+                }
+            )
             returns[name] = bar_returns(sim["equity"])
             curves.append(sim["equity"].rename("equity").to_frame().assign(interval=iv, window=win, strategy=name))
         seg = _segment(data, iv, win, "core")
@@ -112,15 +144,31 @@ def evaluate(data: MarketData, chosen: dict, intervals=INTERVALS, windows=tuple(
             sim = run_baseline(base, seg, iv)
             if sim is None:
                 continue
-            metrics.append({"interval": iv, "window": win, "sample": sample, "strategy": base,
-                            "selected": False, **performance(sim, iv)})
+            metrics.append(
+                {
+                    "interval": iv,
+                    "window": win,
+                    "sample": sample,
+                    "strategy": base,
+                    "selected": False,
+                    **performance(sim, iv),
+                }
+            )
             returns[base] = bar_returns(sim["equity"])
             curves.append(sim["equity"].rename("equity").to_frame().assign(interval=iv, window=win, strategy=base))
         agent = f"agent:{chosen.get(iv, 'core')}"
         for other in ("buy_and_hold", "sma200_filter", "ema20_50_cross", "static_50", "cash", "agent:core"):
             if other in returns and other != agent:
-                tests.append({"interval": iv, "window": win, "sample": sample, "agent": agent, "versus": other,
-                              **sharpe_difference_test(returns[agent], returns[other], iv)})
+                tests.append(
+                    {
+                        "interval": iv,
+                        "window": win,
+                        "sample": sample,
+                        "agent": agent,
+                        "versus": other,
+                        **sharpe_difference_test(returns[agent], returns[other], iv),
+                    }
+                )
     curves_df = pd.concat(curves).rename_axis("timestamp").reset_index()
     return pd.DataFrame(metrics), pd.DataFrame(tests), curves_df
 
@@ -131,14 +179,16 @@ def ablation_variants(team: list[str]) -> dict[str, dict]:
     variants: dict[str, dict] = {"full": {}}
     for a in team:
         variants[f"without {a}"] = {"analysts": [x for x in team if x != a]}
-    variants.update({
-        "without debate rebuttals": {"max_debate_rounds": 1},
-        "without memory re-weighting": {"memory_reweighting": False},
-        "without risk team": {"max_risk_rounds": 0},
-        "without conviction smoothing": {"conviction_smoothing": 1},
-        "without stop-loss / take-profit": {"stop_atr_mult": 1e6, "take_profit_atr_mult": 1e6},
-        "without kill switch": {"max_drawdown": 1.0},
-    })
+    variants.update(
+        {
+            "without debate rebuttals": {"max_debate_rounds": 1},
+            "without memory re-weighting": {"memory_reweighting": False},
+            "without risk team": {"max_risk_rounds": 0},
+            "without conviction smoothing": {"conviction_smoothing": 1},
+            "without stop-loss / take-profit": {"stop_atr_mult": 1e6, "take_profit_atr_mult": 1e6},
+            "without kill switch": {"max_drawdown": 1.0},
+        }
+    )
     return variants
 
 
@@ -171,6 +221,7 @@ PARAMETER_GRID = {
 
 def _parameter_override(name: str, value, interval: str) -> dict:
     from src.agents.config import DEFAULT_CONFIG
+
     if name == "threshold_scale":
         return {"rating_thresholds": {k: v * value for k, v in DEFAULT_CONFIG["rating_thresholds"].items()}}
     if name == "smoothing_scale":
@@ -189,15 +240,33 @@ def sensitivity(data: MarketData, chosen: dict, intervals=INTERVALS, windows=(DE
         # Execution assumptions: re-price the agent's exact trades under other costs and delays.
         for fee, slip, delay in itertools.product(*EXECUTION_GRID.values()):
             sim = simulate_exposure(seg["close"], targets, fee=fee, slippage_bps=slip, delay_bars=delay)
-            rows.append({"interval": iv, "window": win, "kind": "execution",
-                         "setting": f"fee={fee:.2%} slip={slip:g}bp delay={delay}",
-                         "fee": fee, "slippage_bps": slip, "delay_bars": delay, **performance(sim, iv)})
+            rows.append(
+                {
+                    "interval": iv,
+                    "window": win,
+                    "kind": "execution",
+                    "setting": f"fee={fee:.2%} slip={slip:g}bp delay={delay}",
+                    "fee": fee,
+                    "slippage_bps": slip,
+                    "delay_bars": delay,
+                    **performance(sim, iv),
+                }
+            )
         # Rule parameters: rerun the agent with one parameter changed at a time.
         for name, values in PARAMETER_GRID.items():
             for value in values:
                 _, sim = run_agent(seg, iv, team, **_parameter_override(name, value, iv))
-                rows.append({"interval": iv, "window": win, "kind": "parameter", "parameter": name,
-                             "value": str(value), "setting": f"{name}={value}", **performance(sim, iv)})
+                rows.append(
+                    {
+                        "interval": iv,
+                        "window": win,
+                        "kind": "parameter",
+                        "parameter": name,
+                        "value": str(value),
+                        "setting": f"{name}={value}",
+                        **performance(sim, iv),
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -216,4 +285,3 @@ def sharpe_rank(metrics: pd.DataFrame) -> pd.DataFrame:
     m = metrics.copy()
     m["sharpe_rank"] = m.groupby(["interval", "window"])["sharpe"].rank(ascending=False, method="min").astype(int)
     return m
-

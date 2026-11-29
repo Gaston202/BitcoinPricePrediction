@@ -25,21 +25,32 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.modeling.multi_horizon import (  # noqa: E402
-    BOOT_BLOCK, WEIGHT_GRID, beats_all_baselines, block_bootstrap_pvalue, class_auc, classes_for,
-    fast_macro_f1, one_hot, rank_models,
+    BOOT_BLOCK,
+    WEIGHT_GRID,
+    beats_all_baselines,
+    block_bootstrap_pvalue,
+    class_auc,
+    classes_for,
+    fast_macro_f1,
+    one_hot,
+    rank_models,
 )
 
 RES = ROOT / "reports" / "results" / "multi_horizon"
 BAR_HOURS = {"1h": 1, "4h": 4, "1D": 24}
 # Notebooks need the top binary models and LightGBM for the 3-class targets.
-SLIM_MODELS = {"binary": ("lightgbm", "stacking", "logistic_regression"),
-               "vol3": ("lightgbm",), "triple_barrier": ("lightgbm",)}
+SLIM_MODELS = {
+    "binary": ("lightgbm", "stacking", "logistic_regression"),
+    "vol3": ("lightgbm",),
+    "triple_barrier": ("lightgbm",),
+}
 
 
 def weight_grid(n_classes: int) -> list[np.ndarray]:
     if n_classes == 2:
-        return [np.array([1.0, 1.0])] + [np.array([1.0, w]) for w in
-                                          (0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.1, 1.33, 1.67, 2.0, 2.5, 4.0)]
+        return [np.array([1.0, 1.0])] + [
+            np.array([1.0, w]) for w in (0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.1, 1.33, 1.67, 2.0, 2.5, 4.0)
+        ]
     return [np.ones(3)] + [np.array([a, 1.0, b]) for a in WEIGHT_GRID for b in WEIGHT_GRID]
 
 
@@ -72,19 +83,25 @@ def main() -> None:
                 per[0] = maj
                 rev = -per
                 rev[0] = maj
-                base = {"majority_f1": r.majority_f1, "persistence_f1": r.persistence_f1,
-                        "persistence_auc": r.persistence_auc,
-                        "reversal_f1": fast_macro_f1(y, rev, classes),
-                        "reversal_auc": class_auc(y, one_hot(rev, classes), classes)}
-                extra.append({
-                    "reversal_f1": base["reversal_f1"], "reversal_acc": float(np.mean(y == rev)),
-                    "reversal_auc": base["reversal_auc"],
-                    "reversal_sign_auc": 1 - r.persistence_sign_auc,  # AUC of a negated score = 1 - AUC
-                    "raw_beats_reversal": bool(r.raw_f1 > base["reversal_f1"]),
-                    "cal_beats_reversal": bool(r.cal_f1 > base["reversal_f1"]),
-                    "cal_lift_vs_reversal_pvalue": block_bootstrap_pvalue(y, pred, rev, classes, BOOT_BLOCK[hours]),
-                    "cal_beats_all_baselines": beats_all_baselines(r.cal_f1, r.cal_auc, base),
-                })
+                base = {
+                    "majority_f1": r.majority_f1,
+                    "persistence_f1": r.persistence_f1,
+                    "persistence_auc": r.persistence_auc,
+                    "reversal_f1": fast_macro_f1(y, rev, classes),
+                    "reversal_auc": class_auc(y, one_hot(rev, classes), classes),
+                }
+                extra.append(
+                    {
+                        "reversal_f1": base["reversal_f1"],
+                        "reversal_acc": float(np.mean(y == rev)),
+                        "reversal_auc": base["reversal_auc"],
+                        "reversal_sign_auc": 1 - r.persistence_sign_auc,  # AUC of a negated score = 1 - AUC
+                        "raw_beats_reversal": bool(r.raw_f1 > base["reversal_f1"]),
+                        "cal_beats_reversal": bool(r.cal_f1 > base["reversal_f1"]),
+                        "cal_lift_vs_reversal_pvalue": block_bootstrap_pvalue(y, pred, rev, classes, BOOT_BLOCK[hours]),
+                        "cal_beats_all_baselines": beats_all_baselines(r.cal_f1, r.cal_auc, base),
+                    }
+                )
                 if r.model in SLIM_MODELS[t]:
                     s = g[pcols + ["y", "fwd", "window", "model", "target"]].copy()
                     s[pcols + ["fwd"]] = s[pcols + ["fwd"]].astype("float32")
@@ -98,7 +115,9 @@ def main() -> None:
     out = pd.concat(slim)
     out.index.name = "open_time"
     out.to_parquet(RES / "predictions_slim.parquet")
-    print(f"predictions_slim.parquet: {len(out)} rows, {(RES / 'predictions_slim.parquet').stat().st_size / 1e6:.1f} MB")
+    print(
+        f"predictions_slim.parquet: {len(out)} rows, {(RES / 'predictions_slim.parquet').stat().st_size / 1e6:.1f} MB"
+    )
 
 
 if __name__ == "__main__":

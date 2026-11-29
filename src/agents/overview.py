@@ -37,8 +37,14 @@ FIGURE_CAPTIONS = {
     "07_pipeline": "The final modeling pipeline.",
     "07_lift_by_iteration": "Improvement over the baselines, iteration by iteration.",
 }
-SECTIONS = {"02": "Data quality", "03": "EDA", "04": "Features", "05": "Modeling",
-            "06": "Evaluation", "07": "Iteration"}
+SECTIONS = {
+    "02": "Data quality",
+    "03": "EDA",
+    "04": "Features",
+    "05": "Modeling",
+    "06": "Evaluation",
+    "07": "Iteration",
+}
 
 
 def _series(s: pd.Series, digits: int = 2) -> list[dict]:
@@ -52,15 +58,29 @@ def _sharpe(equity: pd.Series, interval: str, initial_cash: float) -> float:
 
 def backtest_row(ind: pd.DataFrame, interval: str, start: pd.Timestamp, label: str) -> tuple[dict, pd.DataFrame, Any]:
     seg = ind.loc[ind.index >= start]
-    graph, df = run_backtest(seg, config_for(interval, analysts=["trend", "momentum", "volatility", "volume", "sentiment"]),
-                             interval)
+    graph, df = run_backtest(
+        seg, config_for(interval, analysts=["trend", "momentum", "volatility", "volume", "sentiment"]), interval
+    )
     s = graph.summary()
-    return ({"period": label, "interval": interval, "from": seg.index.min().isoformat(), "to": seg.index.max().isoformat(),
-             "candles": len(seg), "agent_pct": s["pnl_pct"], "bh_pct": s["bh_pnl_pct"],
-             "agent_sharpe": _sharpe(df["equity"], interval, graph.cfg["initial_cash"]),
-             "bh_sharpe": _sharpe(df["bh_equity"], interval, graph.cfg["initial_cash"]),
-             "trades": s["n_trades"], "fees": s["fees_paid"], "max_dd_pct": s["max_drawdown_pct"],
-             "rating_accuracy": s["rating_accuracy"]}, df, graph)
+    return (
+        {
+            "period": label,
+            "interval": interval,
+            "from": seg.index.min().isoformat(),
+            "to": seg.index.max().isoformat(),
+            "candles": len(seg),
+            "agent_pct": s["pnl_pct"],
+            "bh_pct": s["bh_pnl_pct"],
+            "agent_sharpe": _sharpe(df["equity"], interval, graph.cfg["initial_cash"]),
+            "bh_sharpe": _sharpe(df["bh_equity"], interval, graph.cfg["initial_cash"]),
+            "trades": s["n_trades"],
+            "fees": s["fees_paid"],
+            "max_dd_pct": s["max_drawdown_pct"],
+            "rating_accuracy": s["rating_accuracy"],
+        },
+        df,
+        graph,
+    )
 
 
 def figures() -> list[dict]:
@@ -79,8 +99,19 @@ def team_model() -> dict:
         choice = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
-    return {k: choice.get(k) for k in ("model", "horizon", "target", "features", "decided",
-                                         "walk_forward_cal_sign_auc", "walk_forward_cal_f1", "calibration")}
+    return {
+        k: choice.get(k)
+        for k in (
+            "model",
+            "horizon",
+            "target",
+            "features",
+            "decided",
+            "walk_forward_cal_sign_auc",
+            "walk_forward_cal_f1",
+            "calibration",
+        )
+    }
 
 
 def build_overview() -> dict[str, Any]:
@@ -108,8 +139,9 @@ def build_overview() -> dict[str, Any]:
         rows.append(row)
 
     # The agent's current view: warm up on the last 500 4h candles, report the final state.
-    graph, _ = run_backtest(ind4.iloc[-500:], config_for("4h", analysts=["trend", "momentum", "volatility",
-                                                                         "volume", "sentiment"]), "4h")
+    graph, _ = run_backtest(
+        ind4.iloc[-500:], config_for("4h", analysts=["trend", "momentum", "volatility", "volume", "sentiment"]), "4h"
+    )
     now_state = graph.last_state.to_dict() if graph.last_state else None
     last = hourly.dropna(subset=["close"])
     day_ago = last["close"].asof(last.index.max() - pd.Timedelta("24h"))
@@ -117,12 +149,15 @@ def build_overview() -> dict[str, Any]:
     return {
         "data": {
             "snapshot_end": config.CUTOFF_DATE.isoformat(),
-            "first": hourly.index.min().isoformat(), "last": last.index.max().isoformat(),
-            "hourly_rows": int(len(hourly)), "new_candles": int((hourly.index > config.CUTOFF_DATE).sum()),
+            "first": hourly.index.min().isoformat(),
+            "last": last.index.max().isoformat(),
+            "hourly_rows": int(len(hourly)),
+            "new_candles": int((hourly.index > config.CUTOFF_DATE).sum()),
             "last_price": float(last["close"].iloc[-1]),
             "change_24h_pct": float((last["close"].iloc[-1] / day_ago - 1) * 100) if day_ago else None,
             "status": status.__dict__,
-            "funding_rows": int(len(sent["funding"])), "fear_greed_rows": int(len(sent["fear_greed"])),
+            "funding_rows": int(len(sent["funding"])),
+            "fear_greed_rows": int(len(sent["fear_greed"])),
         },
         "price": _series(close_d),
         "volatility": _series(log_ret.rolling(30).std() * np.sqrt(365) * 100, 1),
@@ -132,7 +167,9 @@ def build_overview() -> dict[str, Any]:
             "equity": [{"t": t.isoformat(), "v": round(v, 2)} for t, v in main_df["equity"].items()],
             "bh": [{"t": t.isoformat(), "v": round(v, 2)} for t, v in main_df["bh_equity"].items()],
             "exposure": [{"t": t.isoformat(), "v": round(v, 3)} for t, v in main_df["exposure"].items()],
-        } if main_df is not None else None,
+        }
+        if main_df is not None
+        else None,
         "agent_now": now_state,
         "agent_now_memory": {"hit_rates": graph.memory.hit_rates(), "lessons": graph.memory.lessons},
         "team_model": team_model(),

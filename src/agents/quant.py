@@ -40,6 +40,7 @@ def load_choice() -> dict:
 def hourly_features(hourly: pd.DataFrame) -> pd.DataFrame:
     """Candidate-pool features for 1h bars (needs the selected columns only)."""
     from src.features.short_term import candidate_pool
+
     pool = candidate_pool(hourly.dropna(subset=["close"]), hourly, 1)
     return pool[load_choice()["features"]]
 

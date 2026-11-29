@@ -33,8 +33,10 @@ def freeze() -> dict[str, int]:
     fear_greed = binance.fetch_fear_greed()
     funding[funding.index < SNAPSHOT_END].to_parquet(FUNDING_FILE)
     fear_greed[fear_greed.index < SNAPSHOT_END].to_parquet(FEAR_GREED_FILE)
-    return {"funding_rows": int((funding.index < SNAPSHOT_END).sum()),
-            "fear_greed_rows": int((fear_greed.index < SNAPSHOT_END).sum())}
+    return {
+        "funding_rows": int((funding.index < SNAPSHOT_END).sum()),
+        "fear_greed_rows": int((fear_greed.index < SNAPSHOT_END).sum()),
+    }
 
 
 def load_funding() -> pd.Series:

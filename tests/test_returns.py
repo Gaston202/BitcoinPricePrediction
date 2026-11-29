@@ -3,8 +3,7 @@ import pandas as pd
 import pytest
 
 from src.data.clean import fill_gaps
-from src.features.returns import (DOWN, FLAT, UP, direction_label, forward_log_return,
-                                  log_returns, resample_ohlcv)
+from src.features.returns import DOWN, FLAT, UP, direction_label, forward_log_return, log_returns, resample_ohlcv
 from tests.test_clean import make_candles
 
 

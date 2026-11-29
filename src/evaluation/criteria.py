@@ -27,12 +27,21 @@ def hard_prediction_scores(pred: pd.Series, classes: list[float]) -> np.ndarray:
     return pd.get_dummies(pred).reindex(columns=classes, fill_value=0).to_numpy()
 
 
-def data_mining_criterion_met(model_f1: float, model_auc: float,
-                               majority_f1: float, majority_auc: float,
-                               persistence_f1: float, persistence_auc: float) -> bool:
+def data_mining_criterion_met(
+    model_f1: float,
+    model_auc: float,
+    majority_f1: float,
+    majority_auc: float,
+    persistence_f1: float,
+    persistence_auc: float,
+) -> bool:
     """docs/01 Sec.4: beat BOTH baselines on BOTH macro-F1 and ROC-AUC."""
-    return (model_f1 > majority_f1 and model_f1 > persistence_f1
-            and model_auc > majority_auc and model_auc > persistence_auc)
+    return (
+        model_f1 > majority_f1
+        and model_f1 > persistence_f1
+        and model_auc > majority_auc
+        and model_auc > persistence_auc
+    )
 
 
 def business_criterion_met(strategy_sharpe: float, buy_and_hold_sharpe: float) -> bool:

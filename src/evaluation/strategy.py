@@ -20,8 +20,7 @@ from src.features.returns import DOWN, FLAT, UP
 POSITION = {UP: 1.0, FLAT: 0.0, DOWN: -1.0}
 
 
-def backtest(pred_label: pd.Series, close: pd.Series, rule: str = "1D",
-             fee: float = config.TRADING_FEE) -> dict:
+def backtest(pred_label: pd.Series, close: pd.Series, rule: str = "1D", fee: float = config.TRADING_FEE) -> dict:
     """Hold position POSITION[pred_label[t]] from close[t] to close[t+1].
 
     `pred_label` must be predictions made using only data available at t (the

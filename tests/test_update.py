@@ -7,8 +7,23 @@ from src.data import binance, update
 
 def _klines(start, n):
     idx = pd.date_range(start, periods=n, freq="1h", tz="UTC", name="open_time")
-    rows = [[int(t.timestamp() * 1000), "100", "101", "99", "100.5", "10", int((t + pd.Timedelta("1h")).timestamp() * 1000) - 1,
-             "1005", 50, "6", "603", "0"] for t in idx]
+    rows = [
+        [
+            int(t.timestamp() * 1000),
+            "100",
+            "101",
+            "99",
+            "100.5",
+            "10",
+            int((t + pd.Timedelta("1h")).timestamp() * 1000) - 1,
+            "1005",
+            50,
+            "6",
+            "603",
+            "0",
+        ]
+        for t in idx
+    ]
     return binance.klines_to_frame(rows)
 
 
@@ -22,8 +37,13 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RAW_DIR", raw)
     monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "interim")
     live = tmp_path / "live"
-    for name, value in {"LIVE_DIR": live, "LIVE_CANDLES": live / "c.parquet", "FUNDING_FILE": live / "f.parquet",
-                        "FEAR_GREED_FILE": live / "g.parquet", "STATUS_FILE": live / "s.json"}.items():
+    for name, value in {
+        "LIVE_DIR": live,
+        "LIVE_CANDLES": live / "c.parquet",
+        "FUNDING_FILE": live / "f.parquet",
+        "FEAR_GREED_FILE": live / "g.parquet",
+        "STATUS_FILE": live / "s.json",
+    }.items():
         monkeypatch.setattr(update, name, value)
     return snap
 

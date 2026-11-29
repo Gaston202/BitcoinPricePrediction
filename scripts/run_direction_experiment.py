@@ -61,8 +61,9 @@ def main() -> None:
         def log(msg: str, tag: str = tag, t0: float = t0) -> None:
             print(f"[{tag} +{time.time() - t0:5.0f}s] {msg}", flush=True)
 
-        results, params = run_walk_forward(features, FEATURE_SETS[tag], args.models, n_trials=args.trials,
-                                           seed=args.seed, return_params=True, log=log)
+        results, params = run_walk_forward(
+            features, FEATURE_SETS[tag], args.models, n_trials=args.trials, seed=args.seed, return_params=True, log=log
+        )
         results.to_csv(OUT_DIR / f"direction_wf_{tag}.csv", index=False)
         (OUT_DIR / f"direction_params_{tag}.json").write_text(json.dumps(params, indent=1, default=str))
         ranking = pd.concat({v: rank_models(results, v) for v in ("cal", "raw")}, names=["variant"])

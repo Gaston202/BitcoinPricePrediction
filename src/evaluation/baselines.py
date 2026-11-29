@@ -24,8 +24,7 @@ def majority_baseline(labels: pd.Series) -> dict:
     y = labels.dropna()
     majority = y.mode().iloc[0]
     pred = pd.Series(majority, index=y.index)
-    return {"class": int(majority), "accuracy": float((pred == y).mean()),
-            "macro_f1": macro_f1(y, pred)}
+    return {"class": int(majority), "accuracy": float((pred == y).mean()), "macro_f1": macro_f1(y, pred)}
 
 
 def persistence_baseline(labels: pd.Series, horizon: int = 1) -> dict:
@@ -59,5 +58,4 @@ def buy_and_hold(close: pd.Series, rule: str) -> dict:
     """Buy at the first close, hold to the last, paying one entry and one exit fee."""
     rets = np.log(close / close.shift(1))
     total = close.dropna().iloc[-1] / close.dropna().iloc[0] * (1 - config.TRADING_FEE) ** 2 - 1
-    return {"total_return": float(total), "sharpe": sharpe_ratio(rets, rule),
-            "max_drawdown": max_drawdown(rets)}
+    return {"total_return": float(total), "sharpe": sharpe_ratio(rets, rule), "max_drawdown": max_drawdown(rets)}

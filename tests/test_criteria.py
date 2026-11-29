@@ -2,8 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation.criteria import (business_criterion_met, data_mining_criterion_met,
-                                     hard_prediction_scores, macro_roc_auc)
+from src.evaluation.criteria import (
+    business_criterion_met,
+    data_mining_criterion_met,
+    hard_prediction_scores,
+    macro_roc_auc,
+)
 
 CLASSES = [-1.0, 0.0, 1.0]
 
@@ -29,15 +33,21 @@ def test_hard_prediction_scores_is_one_hot():
 def test_data_mining_criterion_requires_beating_both_baselines_on_both_metrics():
     # Beats both on F1 but not on AUC -> criterion not met.
     assert not data_mining_criterion_met(
-        model_f1=0.40, model_auc=0.50,
-        majority_f1=0.20, majority_auc=0.50,
-        persistence_f1=0.35, persistence_auc=0.55,
+        model_f1=0.40,
+        model_auc=0.50,
+        majority_f1=0.20,
+        majority_auc=0.50,
+        persistence_f1=0.35,
+        persistence_auc=0.55,
     )
     # Beats both baselines on both metrics -> criterion met.
     assert data_mining_criterion_met(
-        model_f1=0.40, model_auc=0.60,
-        majority_f1=0.20, majority_auc=0.50,
-        persistence_f1=0.35, persistence_auc=0.55,
+        model_f1=0.40,
+        model_auc=0.60,
+        majority_f1=0.20,
+        majority_auc=0.50,
+        persistence_f1=0.35,
+        persistence_auc=0.55,
     )
 
 

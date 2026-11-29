@@ -30,13 +30,15 @@ def _ok(*values) -> bool:
     return all(v is not None and not (isinstance(v, float) and math.isnan(v)) for v in values)
 
 
-def _report(analyst: str, title: str, evidence: list[Evidence], metrics: dict,
-            max_strength: float, abstain_reason: str = "") -> AnalystReport:
+def _report(
+    analyst: str, title: str, evidence: list[Evidence], metrics: dict, max_strength: float, abstain_reason: str = ""
+) -> AnalystReport:
     for e in evidence:
         e.analyst = analyst
     if not evidence:
-        return AnalystReport(analyst, title, 0.0, 0.0,
-                             abstain_reason or "No clear signal - stays neutral.", [], metrics)
+        return AnalystReport(
+            analyst, title, 0.0, 0.0, abstain_reason or "No clear signal - stays neutral.", [], metrics
+        )
     bull = sum(e.strength for e in evidence if e.direction > 0)
     bear = sum(e.strength for e in evidence if e.direction < 0)
     total = bull + bear
@@ -59,13 +61,17 @@ def trend_analyst(row: dict) -> AnalystReport:
         if e20 > e50:
             ev.append(Evidence(f"EMA20 is above EMA50 ({gap:+.1f} ATR): short-term uptrend", 1, strength, "trend_up"))
         else:
-            ev.append(Evidence(f"EMA20 is below EMA50 ({gap:+.1f} ATR): short-term downtrend", -1, strength, "trend_down"))
+            ev.append(
+                Evidence(f"EMA20 is below EMA50 ({gap:+.1f} ATR): short-term downtrend", -1, strength, "trend_down")
+            )
     if _ok(c, s200):
         d = c / s200 - 1
         if d > 0:
             ev.append(Evidence(f"Price is {d:+.1%} above the 200-candle average: long-term uptrend", 1, 0.3, "long_up"))
         else:
-            ev.append(Evidence(f"Price is {d:+.1%} below the 200-candle average: long-term downtrend", -1, 0.3, "long_down"))
+            ev.append(
+                Evidence(f"Price is {d:+.1%} below the 200-candle average: long-term downtrend", -1, 0.3, "long_down")
+            )
     h, hp = row.get("macd_hist"), row.get("macd_hist_prev")
     if _ok(h, hp):
         if h > 0 and h > hp:
@@ -99,8 +105,14 @@ def momentum_analyst(row: dict) -> AnalystReport:
             ev.append(Evidence(f"Stochastic %K {k:.0f} crossed below %D in the overbought zone", -1, 0.3, "overbought"))
     roc = row.get("roc10")
     if _ok(roc) and abs(roc) > 0.002:
-        ev.append(Evidence(f"Price {roc:+.1%} over the last 10 candles", 1 if roc > 0 else -1,
-                           float(np.clip(abs(roc) * 8, 0.1, 0.3)), "roc_up" if roc > 0 else "roc_down"))
+        ev.append(
+            Evidence(
+                f"Price {roc:+.1%} over the last 10 candles",
+                1 if roc > 0 else -1,
+                float(np.clip(abs(roc) * 8, 0.1, 0.3)),
+                "roc_up" if roc > 0 else "roc_down",
+            )
+        )
     return _report("momentum", "Momentum analyst", ev, {"rsi14": r, "stoch_k": k, "stoch_d": d, "roc10": roc}, 1.0)
 
 
@@ -110,21 +122,47 @@ def volatility_analyst(row: dict) -> AnalystReport:
     c, hi, lo = row.get("close"), row.get("high_20"), row.get("low_20")
     squeeze = _ok(wp) and wp < 0.2
     if _ok(c, hi) and c > hi:
-        ev.append(Evidence(f"Breakout above the 20-candle high{' after a squeeze' if squeeze else ''}", 1,
-                           0.45 if squeeze else 0.3, "breakout_up"))
+        ev.append(
+            Evidence(
+                f"Breakout above the 20-candle high{' after a squeeze' if squeeze else ''}",
+                1,
+                0.45 if squeeze else 0.3,
+                "breakout_up",
+            )
+        )
     elif _ok(c, lo) and c < lo:
-        ev.append(Evidence(f"Breakdown below the 20-candle low{' after a squeeze' if squeeze else ''}", -1,
-                           0.45 if squeeze else 0.3, "breakout_down"))
+        ev.append(
+            Evidence(
+                f"Breakdown below the 20-candle low{' after a squeeze' if squeeze else ''}",
+                -1,
+                0.45 if squeeze else 0.3,
+                "breakout_down",
+            )
+        )
     elif _ok(b):
         if b < 0:
-            ev.append(Evidence(f"Close below the lower Bollinger band (%B {b:.2f}): stretched down", 1, 0.3, "oversold"))
+            ev.append(
+                Evidence(f"Close below the lower Bollinger band (%B {b:.2f}): stretched down", 1, 0.3, "oversold")
+            )
         elif b > 1:
-            ev.append(Evidence(f"Close above the upper Bollinger band (%B {b:.2f}): stretched up", -1, 0.3, "overbought"))
+            ev.append(
+                Evidence(f"Close above the upper Bollinger band (%B {b:.2f}): stretched up", -1, 0.3, "overbought")
+            )
     turbulent = _ok(vr) and vr > 1.5
     summary_extra = f" Volatility is {'high' if turbulent else 'normal'} (7/30 ratio {vr:.2f})." if _ok(vr) else ""
-    rep = _report("volatility", "Volatility analyst", ev,
-                  {"bb_pct_b": b, "bb_width_pctile": wp, "vol_ratio": vr, "atr_pct": row.get("atr_pct"),
-                   "turbulent": bool(turbulent)}, 0.8)
+    rep = _report(
+        "volatility",
+        "Volatility analyst",
+        ev,
+        {
+            "bb_pct_b": b,
+            "bb_width_pctile": wp,
+            "vol_ratio": vr,
+            "atr_pct": row.get("atr_pct"),
+            "turbulent": bool(turbulent),
+        },
+        0.8,
+    )
     rep.summary += summary_extra
     if turbulent:
         rep.confidence *= 0.7  # signals are noisier in turbulent markets
@@ -137,22 +175,50 @@ def volume_analyst(row: dict) -> AnalystReport:
     vz, cd = row.get("volume_z"), row.get("candle_dir")
     if _ok(t):
         if t > 0.53:
-            ev.append(Evidence(f"Aggressive buyers take {t:.0%} of volume", 1, float(np.clip((t - 0.5) * 8, 0.1, 0.4)), "flow_up"))
+            ev.append(
+                Evidence(
+                    f"Aggressive buyers take {t:.0%} of volume", 1, float(np.clip((t - 0.5) * 8, 0.1, 0.4)), "flow_up"
+                )
+            )
         elif t < 0.47:
-            ev.append(Evidence(f"Aggressive sellers take {1 - t:.0%} of volume", -1, float(np.clip((0.5 - t) * 8, 0.1, 0.4)), "flow_down"))
+            ev.append(
+                Evidence(
+                    f"Aggressive sellers take {1 - t:.0%} of volume",
+                    -1,
+                    float(np.clip((0.5 - t) * 8, 0.1, 0.4)),
+                    "flow_down",
+                )
+            )
     if _ok(obv) and abs(obv) > 0.1:
-        ev.append(Evidence(f"On-balance volume {'accumulation' if obv > 0 else 'distribution'} ({obv:+.2f})",
-                           1 if obv > 0 else -1, float(np.clip(abs(obv), 0.1, 0.35)), "obv"))
+        ev.append(
+            Evidence(
+                f"On-balance volume {'accumulation' if obv > 0 else 'distribution'} ({obv:+.2f})",
+                1 if obv > 0 else -1,
+                float(np.clip(abs(obv), 0.1, 0.35)),
+                "obv",
+            )
+        )
     if _ok(mfi):
         if mfi < 20:
             ev.append(Evidence(f"Money Flow Index {mfi:.0f}: money flowing out is exhausted", 1, 0.25, "oversold"))
         elif mfi > 80:
             ev.append(Evidence(f"Money Flow Index {mfi:.0f}: buying looks exhausted", -1, 0.25, "overbought"))
     if _ok(vz, cd) and vz > 1.5 and cd != 0:
-        ev.append(Evidence(f"Volume spike ({vz:+.1f} sigma) confirms the {'up' if cd > 0 else 'down'} candle",
-                           int(cd), 0.3, "volume_confirm"))
-    return _report("volume", "Volume / order-flow analyst", ev,
-                   {"taker_buy_ratio": t, "obv_slope": obv, "mfi14": mfi, "volume_z": vz}, 1.0)
+        ev.append(
+            Evidence(
+                f"Volume spike ({vz:+.1f} sigma) confirms the {'up' if cd > 0 else 'down'} candle",
+                int(cd),
+                0.3,
+                "volume_confirm",
+            )
+        )
+    return _report(
+        "volume",
+        "Volume / order-flow analyst",
+        ev,
+        {"taker_buy_ratio": t, "obv_slope": obv, "mfi14": mfi, "volume_z": vz},
+        1.0,
+    )
 
 
 def sentiment_analyst(row: dict) -> AnalystReport:
@@ -161,9 +227,23 @@ def sentiment_analyst(row: dict) -> AnalystReport:
     f, fg, ls = row.get("funding_avg_3", row.get("funding_rate")), row.get("fear_greed"), row.get("long_short_ratio")
     if _ok(f):
         if f > 0.0003:
-            ev.append(Evidence(f"Funding {f:.3%}/8h is high: longs are crowded", -1, float(np.clip(f / 0.001, 0.2, 0.45)), "crowded_long"))
+            ev.append(
+                Evidence(
+                    f"Funding {f:.3%}/8h is high: longs are crowded",
+                    -1,
+                    float(np.clip(f / 0.001, 0.2, 0.45)),
+                    "crowded_long",
+                )
+            )
         elif f < 0:
-            ev.append(Evidence(f"Funding {f:.3%}/8h is negative: shorts are crowded", 1, float(np.clip(-f / 0.0005, 0.2, 0.45)), "crowded_short"))
+            ev.append(
+                Evidence(
+                    f"Funding {f:.3%}/8h is negative: shorts are crowded",
+                    1,
+                    float(np.clip(-f / 0.0005, 0.2, 0.45)),
+                    "crowded_short",
+                )
+            )
     if _ok(fg):
         if fg <= 25:
             ev.append(Evidence(f"Fear & Greed {fg:.0f} (extreme fear): contrarian buy zone", 1, 0.35, "fear"))
@@ -175,8 +255,14 @@ def sentiment_analyst(row: dict) -> AnalystReport:
         elif ls < 0.9:
             ev.append(Evidence(f"Retail is net short ({ls:.2f} long/short)", 1, 0.25, "crowded_short"))
     has_data = any(_ok(v) for v in (f, fg, ls))
-    rep = _report("sentiment", "Sentiment analyst", ev, {"funding_rate": f, "fear_greed": fg, "long_short_ratio": ls},
-                  0.9, "" if has_data else "No sentiment data for this period - abstains.")
+    rep = _report(
+        "sentiment",
+        "Sentiment analyst",
+        ev,
+        {"funding_rate": f, "fear_greed": fg, "long_short_ratio": ls},
+        0.9,
+        "" if has_data else "No sentiment data for this period - abstains.",
+    )
     if not has_data:
         rep.confidence = 0.0
     return rep
@@ -186,15 +272,34 @@ def quant_analyst(row: dict) -> AnalystReport:
     """Wraps the project's selected ML model (LightGBM on 1h candles, src/modeling/selected_model.json)."""
     p = row.get("p_up")
     if not _ok(p):
-        return AnalystReport("quant", "Quant analyst (ML model)", 0.0, 0.0,
-                             "Model not available for this candle size - abstains.", [], {"p_up": None})
+        return AnalystReport(
+            "quant",
+            "Quant analyst (ML model)",
+            0.0,
+            0.0,
+            "Model not available for this candle size - abstains.",
+            [],
+            {"p_up": None},
+        )
     edge = p - 0.5
     ev = []
     if abs(edge) >= 0.02:
-        ev.append(Evidence(f"LightGBM gives P(next candle up) = {p:.1%}", 1 if edge > 0 else -1,
-                           float(np.clip(abs(edge) * 6, 0.1, 0.6)), "model"))
-    rep = _report("quant", "Quant analyst (ML model)", ev, {"p_up": p}, 0.6,
-                  f"P(up) = {p:.1%} is too close to a coin flip - no vote.")
+        ev.append(
+            Evidence(
+                f"LightGBM gives P(next candle up) = {p:.1%}",
+                1 if edge > 0 else -1,
+                float(np.clip(abs(edge) * 6, 0.1, 0.6)),
+                "model",
+            )
+        )
+    rep = _report(
+        "quant",
+        "Quant analyst (ML model)",
+        ev,
+        {"p_up": p},
+        0.6,
+        f"P(up) = {p:.1%} is too close to a coin flip - no vote.",
+    )
     rep.confidence = float(np.clip(abs(edge) * 5, 0.05, 0.8)) if ev else 0.1
     return rep
 
@@ -212,16 +317,29 @@ def news_analyst(row: dict) -> AnalystReport:
     n = row.get("news_count")
     metrics = {"news_score": s, "news_confidence": c, "news_headlines": n, "news_reason": reason}
     if not _ok(s):
-        rep = AnalystReport("news", "News analyst (LLM sentiment)", 0.0, 0.0,
-                            "No news score for this period - abstains.", [], metrics)
+        rep = AnalystReport(
+            "news", "News analyst (LLM sentiment)", 0.0, 0.0, "No news score for this period - abstains.", [], metrics
+        )
         return rep
     ev = []
     if abs(s) >= NEWS_MIN_SCORE:
         why = f": {reason}" if reason else ""
-        ev.append(Evidence(f"News sentiment {s:+.2f} over the last 3 days{why}", 1 if s > 0 else -1,
-                           float(np.clip(abs(s), 0.1, 0.5)), "news_up" if s > 0 else "news_down"))
-    rep = _report("news", "News analyst (LLM sentiment)", ev, metrics, 0.5,
-                  f"News sentiment {s:+.2f} is close to neutral - no vote.")
+        ev.append(
+            Evidence(
+                f"News sentiment {s:+.2f} over the last 3 days{why}",
+                1 if s > 0 else -1,
+                float(np.clip(abs(s), 0.1, 0.5)),
+                "news_up" if s > 0 else "news_down",
+            )
+        )
+    rep = _report(
+        "news",
+        "News analyst (LLM sentiment)",
+        ev,
+        metrics,
+        0.5,
+        f"News sentiment {s:+.2f} is close to neutral - no vote.",
+    )
     if ev:
         rep.confidence = float(np.clip(c if _ok(c) else 0.5, 0.1, 0.9))
     return rep

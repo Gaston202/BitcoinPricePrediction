@@ -51,9 +51,14 @@ class DecisionMemory:
             ret = price / p.price - 1
             hits = {a: bool(np.sign(v) == np.sign(ret)) for a, v in p.votes.items() if abs(v) >= VOTE_THRESHOLD}
             rating_dir = {"Buy": 1, "Overweight": 1, "Underweight": -1, "Sell": -1}.get(p.rating, 0)
-            rec = {"timestamp": p.timestamp, "settled_at": timestamp, "rating": p.rating,
-                   "return": ret, "hits": hits,
-                   "rating_correct": None if rating_dir == 0 else bool(np.sign(ret) == rating_dir)}
+            rec = {
+                "timestamp": p.timestamp,
+                "settled_at": timestamp,
+                "rating": p.rating,
+                "return": ret,
+                "hits": hits,
+                "rating_correct": None if rating_dir == 0 else bool(np.sign(ret) == rating_dir),
+            }
             self.settled.append(rec)
             done.append(rec)
             if self.log_path:
@@ -96,8 +101,13 @@ class DecisionMemory:
         for a, s in sorted(rates.items(), key=lambda kv: -kv[1]["hit_rate"]):
             if s["calls"] < 10:
                 continue
-            verdict = ("trusted more" if s["hit_rate"] > 0.53 else "trusted less" if s["hit_rate"] < 0.47
-                       else "kept at normal weight")
+            verdict = (
+                "trusted more"
+                if s["hit_rate"] > 0.53
+                else "trusted less"
+                if s["hit_rate"] < 0.47
+                else "kept at normal weight"
+            )
             lessons.append(f"{a}: right {s['hits']}/{s['calls']} times ({s['hit_rate']:.0%}) -> {verdict}.")
         acc = self.rating_accuracy()
         if acc is not None:

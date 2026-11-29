@@ -27,6 +27,7 @@ def test_tail_subsample_fits_on_most_recent_rows_only():
 
 def test_fast_macro_f1_matches_sklearn():
     from sklearn.metrics import f1_score
+
     rng = np.random.default_rng(0)
     y, p = rng.choice([-1, 0, 1], 500), rng.choice([-1, 0, 1], 500)
     assert np.isclose(fast_macro_f1(y, p, [-1, 0, 1]), f1_score(y, p, average="macro"))
@@ -91,8 +92,14 @@ def test_reversal_baseline_is_opposite_of_persistence_and_flat_stays_flat():
 
 def test_beats_all_baselines_requires_every_baseline():
     from src.modeling.multi_horizon import beats_all_baselines
-    base = {"majority_f1": 0.3, "persistence_f1": 0.45, "reversal_f1": 0.52,
-            "persistence_auc": 0.47, "reversal_auc": 0.53}
+
+    base = {
+        "majority_f1": 0.3,
+        "persistence_f1": 0.45,
+        "reversal_f1": 0.52,
+        "persistence_auc": 0.47,
+        "reversal_auc": 0.53,
+    }
     assert beats_all_baselines(0.55, 0.56, base)
-    assert not beats_all_baselines(0.50, 0.56, base)   # beats persistence but not reversal
-    assert not beats_all_baselines(0.55, 0.52, base)   # AUC below reversal
+    assert not beats_all_baselines(0.50, 0.56, base)  # beats persistence but not reversal
+    assert not beats_all_baselines(0.55, 0.52, base)  # AUC below reversal

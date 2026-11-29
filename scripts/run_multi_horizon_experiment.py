@@ -60,7 +60,12 @@ def main() -> None:
     models, windows = a.models, {w: WINDOWS[w] for w in a.windows}
     suffix = ""
     if a.smoke:
-        trials, models, windows, suffix = 2, ["logistic_regression", "lightgbm", "soft_voting"], dict(list(windows.items())[:1]), "_smoke"
+        trials, models, windows, suffix = (
+            2,
+            ["logistic_regression", "lightgbm", "soft_voting"],
+            dict(list(windows.items())[:1]),
+            "_smoke",
+        )
 
     bar_hours = BAR_HOURS[a.horizon]
     hourly = load("1h")
@@ -68,16 +73,21 @@ def main() -> None:
     t0 = time.time()
     features = candidate_pool(bars, hourly, bar_hours)
     builder = TargetBuilder(bars, hourly, bar_hours)
-    print(f"{a.horizon}: {len(features)} rows x {features.shape[1]} candidate features, "
-          f"{features.index.min()} -> {features.index.max()}, trials={trials}", flush=True)
+    print(
+        f"{a.horizon}: {len(features)} rows x {features.shape[1]} candidate features, "
+        f"{features.index.min()} -> {features.index.max()}, trials={trials}",
+        flush=True,
+    )
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for target in a.targets:
+
         def log(msg: str) -> None:
             print(f"[{a.horizon} +{time.time() - t0:6.0f}s] {msg}", flush=True)
 
-        rows, qrows, preds, meta = run_target(features, builder, target, models, trials, windows,
-                                              quarterly=bar_hours < 24, seed=a.seed, log=log)
+        rows, qrows, preds, meta = run_target(
+            features, builder, target, models, trials, windows, quarterly=bar_hours < 24, seed=a.seed, log=log
+        )
         stem = OUT_DIR / f"{a.horizon}_{target}{suffix}"
         rows.to_csv(f"{stem}_wf.csv", index=False)
         if len(qrows):

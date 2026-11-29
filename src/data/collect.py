@@ -49,18 +49,17 @@ def _to_ms(ts: pd.Timestamp) -> int:
     return int(ts.timestamp() * 1000)
 
 
-def _get_page_with_retry(client: Client, symbol: str, interval: str,
-                         start_ms: int, end_ms: int) -> list[list]:
+def _get_page_with_retry(client: Client, symbol: str, interval: str, start_ms: int, end_ms: int) -> list[list]:
     """Fetch one page of klines, retrying transient failures with exponential backoff."""
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            return client.get_klines(symbol=symbol, interval=interval, startTime=start_ms,
-                                     endTime=end_ms, limit=PAGE_LIMIT)
+            return client.get_klines(
+                symbol=symbol, interval=interval, startTime=start_ms, endTime=end_ms, limit=PAGE_LIMIT
+            )
         except BinanceAPIException as exc:
             if exc.status_code == 451:
                 raise RuntimeError(
-                    "Binance blocked this location (HTTP 451). "
-                    "Re-run with BINANCE_USE_DATA_API=1."
+                    "Binance blocked this location (HTTP 451). Re-run with BINANCE_USE_DATA_API=1."
                 ) from exc
             if exc.status_code not in RETRYABLE_STATUS or attempt == MAX_RETRIES:
                 raise
@@ -75,8 +74,7 @@ def _get_page_with_retry(client: Client, symbol: str, interval: str,
     raise AssertionError("unreachable")
 
 
-def fetch_klines(client: Client, symbol: str, interval: str,
-                 start: pd.Timestamp, end: pd.Timestamp) -> list[list]:
+def fetch_klines(client: Client, symbol: str, interval: str, start: pd.Timestamp, end: pd.Timestamp) -> list[list]:
     """Paginate through [start, end] (candle open times, inclusive)."""
     step_ms = INTERVAL_MS[interval]
     start_ms, end_ms = _to_ms(start), _to_ms(end)
@@ -87,8 +85,7 @@ def fetch_klines(client: Client, symbol: str, interval: str,
             break
         rows.extend(page)
         start_ms = page[-1][0] + step_ms
-        logger.info("Fetched %d rows, up to %s", len(rows),
-                    pd.to_datetime(page[-1][0], unit="ms", utc=True))
+        logger.info("Fetched %d rows, up to %s", len(rows), pd.to_datetime(page[-1][0], unit="ms", utc=True))
     return rows
 
 
@@ -97,8 +94,7 @@ def klines_to_frame(rows: list[list]) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=config.KLINE_COLUMNS).drop(columns="ignore")
     for col in ("open_time", "close_time"):
         df[col] = pd.to_datetime(df[col], unit="ms", utc=True)
-    float_cols = config.PRICE_COLUMNS + [c for c in config.VOLUME_COLUMNS
-                                         if c != "number_of_trades"]
+    float_cols = config.PRICE_COLUMNS + [c for c in config.VOLUME_COLUMNS if c != "number_of_trades"]
     df[float_cols] = df[float_cols].astype("float64")
     df["number_of_trades"] = df["number_of_trades"].astype("int64")
     return df.set_index("open_time").sort_index()
@@ -130,8 +126,7 @@ def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Tim
 
 def load_raw(path: Path | None = None) -> pd.DataFrame:
     """Load the frozen raw snapshot (default: the configured symbol/interval/cutoff)."""
-    path = path or snapshot_path(config.SYMBOL, config.BASE_INTERVAL,
-                                 config.START_DATE, config.CUTOFF_DATE)
+    path = path or snapshot_path(config.SYMBOL, config.BASE_INTERVAL, config.START_DATE, config.CUTOFF_DATE)
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. Run: python -m src.data.collect")
     return pd.read_parquet(path)
@@ -145,10 +140,8 @@ def _parse_end(value: str) -> pd.Timestamp:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--end", default=config.CUTOFF_DATE.isoformat(),
-                        help="last candle open time (UTC) or 'now'")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--end", default=config.CUTOFF_DATE.isoformat(), help="last candle open time (UTC) or 'now'")
     parser.add_argument("--force", action="store_true", help="overwrite existing snapshot")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

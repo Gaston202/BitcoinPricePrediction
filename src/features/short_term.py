@@ -57,20 +57,23 @@ def candle_features(df: pd.DataFrame) -> pd.DataFrame:
     rng = (df["high"] - df["low"]).replace(0, np.nan)
     top = df[["open", "close"]].max(axis=1)
     bottom = df[["open", "close"]].min(axis=1)
-    return pd.DataFrame({
-        "body_ratio": (df["close"] - df["open"]) / rng,
-        "upper_wick": (df["high"] - top) / rng,
-        "lower_wick": (bottom - df["low"]) / rng,
-        "close_location": (df["close"] - df["low"]) / rng,
-        "range_pct": (df["high"] - df["low"]) / df["close"],
-        "streak": up_down_streak(df["close"]),
-    }, index=df.index)
+    return pd.DataFrame(
+        {
+            "body_ratio": (df["close"] - df["open"]) / rng,
+            "upper_wick": (df["high"] - top) / rng,
+            "lower_wick": (bottom - df["low"]) / rng,
+            "close_location": (df["close"] - df["low"]) / rng,
+            "range_pct": (df["high"] - df["low"]) / df["close"],
+            "streak": up_down_streak(df["close"]),
+        },
+        index=df.index,
+    )
 
 
 def hourly_statistics(hourly: pd.DataFrame) -> pd.DataFrame:
     """Rolling statistics on the 1h series, indexed by hourly open time (value known at its close)."""
     r = log_returns(hourly["close"])
-    out = {f"rv_{w}h": np.sqrt((r ** 2).rolling(w).sum()) for w in RV_WINDOWS_H}
+    out = {f"rv_{w}h": np.sqrt((r**2).rolling(w).sum()) for w in RV_WINDOWS_H}
     out["rv_ratio_day_week"] = out["rv_24h"] / (out["rv_168h"] / np.sqrt(7))
     out["ret_last_1h"] = r
     out["ret_last_4h"] = r.rolling(4).sum()
@@ -98,8 +101,7 @@ def hour_of_day(index: pd.DatetimeIndex) -> pd.DataFrame:
 
 
 def short_term_features(bars: pd.DataFrame, hourly: pd.DataFrame, bar_hours: int) -> pd.DataFrame:
-    parts = [fast_indicators(bars), candle_features(bars),
-             intraday_features(hourly, bars.index, bar_hours)]
+    parts = [fast_indicators(bars), candle_features(bars), intraday_features(hourly, bars.index, bar_hours)]
     if bar_hours < HOURS_PER_DAY:
         parts.append(hour_of_day(bars.index))
     return pd.concat(parts, axis=1)

@@ -24,36 +24,36 @@ SURFACE = "#fcfcfb"
 CLASS_COLORS = {"down": ORANGE, "flat": NEUTRAL, "up": BLUE}
 
 # Diverging map for correlations: red (-1) -> gray (0) -> blue (+1).
-DIVERGING = LinearSegmentedColormap.from_list(
-    "corr", ["#e34948", "#f0efec", BLUE], N=256
-)
+DIVERGING = LinearSegmentedColormap.from_list("corr", ["#e34948", "#f0efec", BLUE], N=256)
 
 
 def apply_style() -> None:
-    mpl.rcParams.update({
-        "figure.figsize": (11, 4.5),
-        "figure.dpi": 110,
-        "figure.facecolor": SURFACE,
-        "axes.facecolor": SURFACE,
-        "axes.edgecolor": GRID,
-        "axes.labelcolor": TEXT_SECONDARY,
-        "axes.titlecolor": TEXT_PRIMARY,
-        "axes.titlesize": 12,
-        "axes.titleweight": "bold",
-        "axes.titlelocation": "left",
-        "axes.grid": True,
-        "axes.axisbelow": True,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.prop_cycle": mpl.cycler(color=SERIES),
-        "grid.color": GRID,
-        "grid.linewidth": 0.6,
-        "xtick.color": TEXT_SECONDARY,
-        "ytick.color": TEXT_SECONDARY,
-        "lines.linewidth": 1.4,
-        "legend.frameon": False,
-        "savefig.bbox": "tight",
-    })
+    mpl.rcParams.update(
+        {
+            "figure.figsize": (11, 4.5),
+            "figure.dpi": 110,
+            "figure.facecolor": SURFACE,
+            "axes.facecolor": SURFACE,
+            "axes.edgecolor": GRID,
+            "axes.labelcolor": TEXT_SECONDARY,
+            "axes.titlecolor": TEXT_PRIMARY,
+            "axes.titlesize": 12,
+            "axes.titleweight": "bold",
+            "axes.titlelocation": "left",
+            "axes.grid": True,
+            "axes.axisbelow": True,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.prop_cycle": mpl.cycler(color=SERIES),
+            "grid.color": GRID,
+            "grid.linewidth": 0.6,
+            "xtick.color": TEXT_SECONDARY,
+            "ytick.color": TEXT_SECONDARY,
+            "lines.linewidth": 1.4,
+            "legend.frameon": False,
+            "savefig.bbox": "tight",
+        }
+    )
 
 
 def save(fig: plt.Figure, name: str) -> None:

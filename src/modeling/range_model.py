@@ -36,9 +36,15 @@ SHORT_WINDOW, LONG_WINDOW = 5, 22  # one trading week / one month: the HAR horiz
 BASELINE_WINDOW = 20
 
 RANGE_FEATURE_COLUMNS = [
-    "up_move_lag1", "down_move_lag1", "hl_range_lag1",
-    f"up_move_{SHORT_WINDOW}d", f"down_move_{SHORT_WINDOW}d", f"hl_range_{SHORT_WINDOW}d",
-    f"up_move_{LONG_WINDOW}d", f"down_move_{LONG_WINDOW}d", f"hl_range_{LONG_WINDOW}d",
+    "up_move_lag1",
+    "down_move_lag1",
+    "hl_range_lag1",
+    f"up_move_{SHORT_WINDOW}d",
+    f"down_move_{SHORT_WINDOW}d",
+    f"hl_range_{SHORT_WINDOW}d",
+    f"up_move_{LONG_WINDOW}d",
+    f"down_move_{LONG_WINDOW}d",
+    f"hl_range_{LONG_WINDOW}d",
     "close_position",
 ]
 HAR_COLUMNS = RANGE_FEATURE_COLUMNS[:-1]
@@ -49,10 +55,12 @@ PERSISTENCE_COLUMN = {"up_next": "up_move_lag1", "down_next": "down_move_lag1"}
 def range_targets(df: pd.DataFrame) -> pd.DataFrame:
     """log(high[t+1] / close[t]) and log(low[t+1] / close[t])."""
     close = df["close"]
-    return pd.DataFrame({
-        "up_next": np.log(df["high"].shift(-1) / close),
-        "down_next": np.log(df["low"].shift(-1) / close),
-    })[TARGETS]
+    return pd.DataFrame(
+        {
+            "up_next": np.log(df["high"].shift(-1) / close),
+            "down_next": np.log(df["low"].shift(-1) / close),
+        }
+    )[TARGETS]
 
 
 def range_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -80,6 +88,7 @@ def build_range_dataset(df: pd.DataFrame, hourly: pd.DataFrame | None = None) ->
     parts = [range_features(df), range_targets(df)]
     if hourly is not None:
         from src.features.short_term import short_term_features  # local: keeps the module light
+
         parts.insert(0, short_term_features(df, hourly, bar_hours=24))
     combined = build_features(df).join(parts, how="left")
     return combined.replace([np.inf, -np.inf], np.nan).dropna()
@@ -120,25 +129,39 @@ def _ridge(p: dict, rs: int):
 
 
 def _random_forest(p: dict, rs: int):
-    return RandomForestRegressor(random_state=rs, n_jobs=-1,
-                                 **{"n_estimators": 300, "max_depth": 6, "min_samples_leaf": 20, **p})
+    return RandomForestRegressor(
+        random_state=rs, n_jobs=-1, **{"n_estimators": 300, "max_depth": 6, "min_samples_leaf": 20, **p}
+    )
 
 
 def _lightgbm(p: dict, rs: int):
-    return LGBMRegressor(random_state=rs, n_jobs=-1, verbosity=-1,
-                         **{"n_estimators": 300, "num_leaves": 7, "learning_rate": 0.03,
-                            "min_child_samples": 30, "subsample": 0.8, "subsample_freq": 1,
-                            "colsample_bytree": 0.8, **p})
+    return LGBMRegressor(
+        random_state=rs,
+        n_jobs=-1,
+        verbosity=-1,
+        **{
+            "n_estimators": 300,
+            "num_leaves": 7,
+            "learning_rate": 0.03,
+            "min_child_samples": 30,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.8,
+            **p,
+        },
+    )
 
 
 def _xgboost(p: dict, rs: int):
-    return XGBRegressor(random_state=rs, n_jobs=-1, verbosity=0,
-                        **{"n_estimators": 300, "max_depth": 2, "learning_rate": 0.03,
-                           "subsample": 0.8, "colsample_bytree": 0.8, **p})
+    return XGBRegressor(
+        random_state=rs,
+        n_jobs=-1,
+        verbosity=0,
+        **{"n_estimators": 300, "max_depth": 2, "learning_rate": 0.03, "subsample": 0.8, "colsample_bytree": 0.8, **p},
+    )
 
 
-_FACTORIES = {"ridge": _ridge, "random_forest": _random_forest, "lightgbm": _lightgbm,
-              "xgboost": _xgboost}
+_FACTORIES = {"ridge": _ridge, "random_forest": _random_forest, "lightgbm": _lightgbm, "xgboost": _xgboost}
 RANGE_MODEL_NAMES = ("har", *_FACTORIES)
 
 _SPACES = {
@@ -188,9 +211,16 @@ def tune_range_model(name: str, X_tr, y_tr, X_val, y_val, n_trials: int, seed: i
     return study.best_params
 
 
-def run_range_walk_forward(ds: pd.DataFrame, feature_cols: list[str], model_names: list[str],
-                           windows=WINDOWS, n_trials: int = 30, seed: int = 0,
-                           return_predictions: bool = False, log=None):
+def run_range_walk_forward(
+    ds: pd.DataFrame,
+    feature_cols: list[str],
+    model_names: list[str],
+    windows=WINDOWS,
+    n_trials: int = 30,
+    seed: int = 0,
+    return_predictions: bool = False,
+    log=None,
+):
     """One row per (window, target, model or baseline). Fit/tune only on pre-window data."""
     rows, predictions = [], {}
     for window_name, (start, end) in windows.items():
@@ -199,17 +229,26 @@ def run_range_walk_forward(ds: pd.DataFrame, feature_cols: list[str], model_name
         train, val, window = window_splits(ds, start, end)
         for target in TARGETS:
             y_win = window[target]
-            candidates = {name: series.loc[window.index].to_numpy()
-                          for name, series in baseline_predictions(ds, target).items()}
+            candidates = {
+                name: series.loc[window.index].to_numpy() for name, series in baseline_predictions(ds, target).items()
+            }
             for name in model_names:
-                params = tune_range_model(name, train[feature_cols], train[target],
-                                          val[feature_cols], val[target], n_trials, seed)
+                params = tune_range_model(
+                    name, train[feature_cols], train[target], val[feature_cols], val[target], n_trials, seed
+                )
                 model = clone(build_range_model(name, params, seed)).fit(train[feature_cols], train[target])
                 candidates[name] = model.predict(window[feature_cols])
             for name, pred in candidates.items():
                 kind = "baseline" if name not in model_names else "model"
-                rows.append({"window": window_name, "target": target, "model": name, "kind": kind,
-                             **regression_scores(y_win, pred, target)})
+                rows.append(
+                    {
+                        "window": window_name,
+                        "target": target,
+                        "model": name,
+                        "kind": kind,
+                        **regression_scores(y_win, pred, target),
+                    }
+                )
                 predictions[(window_name, target, name)] = pd.Series(pred, index=window.index)
     out = pd.DataFrame(rows)
     return (out, predictions) if return_predictions else out

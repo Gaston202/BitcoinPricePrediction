@@ -58,8 +58,7 @@ def sentiment_series(live_ratio: bool = False, market=binance_mod) -> dict:
     return out
 
 
-def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | None = None,
-              strict: bool = False) -> str:
+def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | None = None, strict: bool = False) -> str:
     """Fill ind['p_up'] with the LightGBM probabilities (1h candles only). Returns a status note.
 
     The dashboard runs without the quant analyst when training fails; with strict=True
@@ -80,8 +79,16 @@ def add_quant(ind: pd.DataFrame, cutoff: pd.Timestamp, hourly: pd.DataFrame | No
 
 
 class TradingSession:
-    def __init__(self, mode: str = "replay", interval: str = "4h", period: str = "90d", speed: float = 20.0,
-                 cfg: dict | None = None, poll_seconds: float = 3.0, market=binance_mod) -> None:
+    def __init__(
+        self,
+        mode: str = "replay",
+        interval: str = "4h",
+        period: str = "90d",
+        speed: float = 20.0,
+        cfg: dict | None = None,
+        poll_seconds: float = 3.0,
+        market=binance_mod,
+    ) -> None:
         if mode not in ("replay", "live"):
             raise ValueError("mode must be 'replay' or 'live'")
         allowed = REPLAY_INTERVALS if mode == "replay" else LIVE_INTERVALS
@@ -133,16 +140,27 @@ class TradingSession:
         with self._lock:
             idx = len(self.records)
             d = state.decision
-            self.records.append({
-                "i": idx, "timestamp": state.timestamp, "price": state.price, "is_decision": True,
-                "rating": state.plan.rating, "conviction": state.plan.conviction,
-                "smoothed": self.graph.smoothed, "action": d.action, "approved": d.approved,
-                "target": d.target_exposure, "exposure": self.graph.wallet.exposure(state.price),
-                "equity": self.graph.wallet.value(state.price),
-                "bh_equity": self._bh(state.price), "reason": d.reasons[-1] if d.reasons else "",
-                "bull": state.plan.bull_strength, "bear": state.plan.bear_strength,
-                "stop_loss": self.graph.ms.stop_loss,
-            })
+            self.records.append(
+                {
+                    "i": idx,
+                    "timestamp": state.timestamp,
+                    "price": state.price,
+                    "is_decision": True,
+                    "rating": state.plan.rating,
+                    "conviction": state.plan.conviction,
+                    "smoothed": self.graph.smoothed,
+                    "action": d.action,
+                    "approved": d.approved,
+                    "target": d.target_exposure,
+                    "exposure": self.graph.wallet.exposure(state.price),
+                    "equity": self.graph.wallet.value(state.price),
+                    "bh_equity": self._bh(state.price),
+                    "reason": d.reasons[-1] if d.reasons else "",
+                    "bull": state.plan.bull_strength,
+                    "bear": state.plan.bear_strength,
+                    "stop_loss": self.graph.ms.stop_loss,
+                }
+            )
             self.states[idx] = state.to_dict()
             while len(self.states) > KEEP_STATES:
                 self.states.popitem(last=False)
@@ -150,13 +168,20 @@ class TradingSession:
     def _tick(self, price: float, ts) -> None:
         out = self.graph.mark(price, ts)
         with self._lock:
-            self.records.append({
-                "i": len(self.records), "timestamp": pd.Timestamp(ts).isoformat(), "price": price,
-                "is_decision": False, "action": "SELL" if out["trade"] else "HOLD",
-                "reason": out["trade"]["reason"] if out["trade"] else "",
-                "exposure": self.graph.wallet.exposure(price), "equity": self.graph.wallet.value(price),
-                "bh_equity": self._bh(price), "stop_loss": self.graph.ms.stop_loss,
-            })
+            self.records.append(
+                {
+                    "i": len(self.records),
+                    "timestamp": pd.Timestamp(ts).isoformat(),
+                    "price": price,
+                    "is_decision": False,
+                    "action": "SELL" if out["trade"] else "HOLD",
+                    "reason": out["trade"]["reason"] if out["trade"] else "",
+                    "exposure": self.graph.wallet.exposure(price),
+                    "equity": self.graph.wallet.value(price),
+                    "bh_equity": self._bh(price),
+                    "stop_loss": self.graph.ms.stop_loss,
+                }
+            )
 
     def _bh(self, price: float) -> float:
         g = self.graph
@@ -169,8 +194,11 @@ class TradingSession:
         if self._news is None:  # the cache is a frozen file: read it once per session
             self._news = best_available()
         name, table = self._news
-        note = (f"News analyst uses the {name} news scores (up to {pd.to_datetime(table['day']).max():%Y-%m-%d})."
-                if len(table) else "News analyst abstains: no news scores yet (python -m src.agents.news_sentiment).")
+        note = (
+            f"News analyst uses the {name} news scores (up to {pd.to_datetime(table['day']).max():%Y-%m-%d})."
+            if len(table)
+            else "News analyst abstains: no news scores yet (python -m src.agents.news_sentiment)."
+        )
         if note not in self.notes:
             self.notes.append(note)
         return attach_news(ind, table)
@@ -181,8 +209,10 @@ class TradingSession:
         start = period_start(self.period, bars.index)
         if self.period == "new" and (bars.index >= start).sum() < 2:
             start = bars.index.max() - pd.Timedelta(days=30)
-            self.notes.append("No new candles synced yet - showing the last 30 days instead. "
-                              "Press 'Sync now' with internet access to download them.")
+            self.notes.append(
+                "No new candles synced yet - showing the last 30 days instead. "
+                "Press 'Sync now' with internet access to download them."
+            )
         sent = sentiment_series()
         ind = attach_sentiment(compute_indicators(bars), sent["funding"], sent["fear_greed"])
         ind = self._with_news(ind)
@@ -194,13 +224,15 @@ class TradingSession:
         seg = ind.loc[ind.index >= start]
         before = len(ind) - len(seg)
         if before < WARMUP_BARS:  # keep the first 200 candles as indicator warm-up
-            seg = seg.iloc[WARMUP_BARS - before:]
+            seg = seg.iloc[WARMUP_BARS - before :]
         if seg.empty:
             raise ValueError("no candles in the selected period")
         self.total_steps = len(seg)
         self.status = "running"
-        self.message = (f"Replaying {len(seg):,} {self.interval} candles, {seg.index[0]:%Y-%m-%d %H:%M} -> "
-                        f"{seg.index[-1]:%Y-%m-%d %H:%M} UTC")
+        self.message = (
+            f"Replaying {len(seg):,} {self.interval} candles, {seg.index[0]:%Y-%m-%d %H:%M} -> "
+            f"{seg.index[-1]:%Y-%m-%d %H:%M} UTC"
+        )
         step = pd.Timedelta(self.interval)
         delay = 1.0 / self.speed
         for ts, row in zip(seg.index, seg.to_dict("records")):
@@ -231,8 +263,9 @@ class TradingSession:
                     if last_closed is None or newest > last_closed:
                         if sent is None or newest.minute == 0:
                             sent = sentiment_series(live_ratio=True, market=self.market)
-                        ind = attach_sentiment(compute_indicators(candles), sent["funding"],
-                                               sent["fear_greed"], sent["long_short"])
+                        ind = attach_sentiment(
+                            compute_indicators(candles), sent["funding"], sent["fear_greed"], sent["long_short"]
+                        )
                         ind = self._with_news(ind)
                         if quant_on:
                             stored = update.load_latest("1h")
@@ -242,8 +275,10 @@ class TradingSession:
                             if not self.notes or self.notes[-1] != note:
                                 self.notes.append(note)
                         if last_closed is None:
-                            self.history = [{"timestamp": (t + step).isoformat(), "price": float(c)}
-                                            for t, c in candles["close"].iloc[:-1].items()]
+                            self.history = [
+                                {"timestamp": (t + step).isoformat(), "price": float(c)}
+                                for t, c in candles["close"].iloc[:-1].items()
+                            ]
                         self._decide(ind.iloc[-1].to_dict(), newest + step)
                         last_closed = newest
                 price = self.market.fetch_price()
@@ -251,8 +286,10 @@ class TradingSession:
                 errors = 0
                 self.status = "running"
                 nxt = (last_closed + 2 * step) if last_closed is not None else now
-                self.message = (f"Live paper trading on Binance BTCUSDT {self.interval} candles - price every "
-                                f"{self.poll_seconds:.0f}s, next agent decision after {nxt:%H:%M} UTC")
+                self.message = (
+                    f"Live paper trading on Binance BTCUSDT {self.interval} candles - price every "
+                    f"{self.poll_seconds:.0f}s, next agent decision after {nxt:%H:%M} UTC"
+                )
             except Exception as exc:
                 errors += 1
                 self.message = f"Market data error ({errors}/{MAX_CONSECUTIVE_ERRORS}): {exc}"
@@ -271,11 +308,22 @@ class TradingSession:
             latest_state = self.states[last_decision] if last_decision is not None and since <= last_decision else None
             summary = self.graph.summary(self.records[-1]["price"] if self.records else None)
         return {
-            "mode": self.mode, "interval": self.interval, "period": self.period, "speed": self.speed,
-            "status": self.status, "message": self.message, "error": self.error, "notes": self.notes,
-            "started_at": self.started_at, "total_steps": self.total_steps, "next_index": n,
-            "records": records, "summary": summary, "config": self.graph.cfg,
-            "latest_state": latest_state, "latest_state_index": last_decision,
+            "mode": self.mode,
+            "interval": self.interval,
+            "period": self.period,
+            "speed": self.speed,
+            "status": self.status,
+            "message": self.message,
+            "error": self.error,
+            "notes": self.notes,
+            "started_at": self.started_at,
+            "total_steps": self.total_steps,
+            "next_index": n,
+            "records": records,
+            "summary": summary,
+            "config": self.graph.cfg,
+            "latest_state": latest_state,
+            "latest_state_index": last_decision,
             "history": self.history if since == 0 else [],
         }
 

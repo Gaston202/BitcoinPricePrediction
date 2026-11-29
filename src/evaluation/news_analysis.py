@@ -33,11 +33,13 @@ def align(sentiment: pd.DataFrame, daily_close: pd.Series) -> pd.DataFrame:
     s = s.drop_duplicates("day", keep="last").set_index("day").sort_index()
     log_close = np.log(daily_close)
     ret = log_close.diff()
-    out = pd.DataFrame({
-        "score": s["score"].where(s["confidence"] > 0),
-        "confidence": s["confidence"],
-        "n_headlines": s["n_headlines"],
-    })
+    out = pd.DataFrame(
+        {
+            "score": s["score"].where(s["confidence"] > 0),
+            "confidence": s["confidence"],
+            "n_headlines": s["n_headlines"],
+        }
+    )
     out["same_ret"] = ret.reindex(out.index)
     out["next_ret"] = ret.shift(-1).reindex(out.index)
     out["next_abs_ret"] = out["next_ret"].abs()
@@ -84,8 +86,15 @@ def granger(aligned: pd.DataFrame, max_lag: int = 3) -> pd.DataFrame:
                 ssr_u = _ssr(np.hstack([const, own, other]), y)
                 f_stat = ((ssr_r - ssr_u) / lag) / (ssr_u / dof)
                 p = float(stats.f.sf(f_stat, lag, dof))
-            rows.append({"direction": f"{cause} -> {effect}", "lag_days": lag, "f_stat": float(f_stat),
-                         "p_value": float(p), "rows": len(frame)})
+            rows.append(
+                {
+                    "direction": f"{cause} -> {effect}",
+                    "lag_days": lag,
+                    "f_stat": float(f_stat),
+                    "p_value": float(p),
+                    "rows": len(frame),
+                }
+            )
     return pd.DataFrame(rows)
 
 
@@ -112,9 +121,16 @@ def event_study(aligned: pd.DataFrame, quantile: float = EVENT_QUANTILE, seed: i
     for name, g in groups.items():
         x = g.sort_index()[col].to_numpy()
         boots = _block_bootstrap_means(x, EVENT_HORIZON, rng)
-        rows.append({"group": name, "days": len(x), f"mean_{EVENT_HORIZON}d_return": float(np.mean(x)) if len(x) else np.nan,
-                     "ci_low": float(np.quantile(boots, 0.025)), "ci_high": float(np.quantile(boots, 0.975)),
-                     "hit_rate_up": float(np.mean(x > 0)) if len(x) else np.nan})
+        rows.append(
+            {
+                "group": name,
+                "days": len(x),
+                f"mean_{EVENT_HORIZON}d_return": float(np.mean(x)) if len(x) else np.nan,
+                "ci_low": float(np.quantile(boots, 0.025)),
+                "ci_high": float(np.quantile(boots, 0.975)),
+                "hit_rate_up": float(np.mean(x > 0)) if len(x) else np.nan,
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -125,5 +141,9 @@ def scorer_agreement(a: pd.DataFrame, b: pd.DataFrame) -> dict:
     x, y = x.align(y, join="inner")
     mask = (x != 0) & (y != 0)
     rho, p = stats.spearmanr(x, y)
-    return {"days": int(len(x)), "spearman_rho": float(rho), "p_value": float(p),
-            "sign_agreement": float((np.sign(x[mask]) == np.sign(y[mask])).mean()) if mask.any() else np.nan}
+    return {
+        "days": int(len(x)),
+        "spearman_rho": float(rho),
+        "p_value": float(p),
+        "sign_agreement": float((np.sign(x[mask]) == np.sign(y[mask])).mean()) if mask.any() else np.nan,
+    }

@@ -31,7 +31,14 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBRegressor
 
-from src.features.selection import ANOVA_ALPHA, CORR_THRESHOLD, NOISE_QUANTILE, drop_correlated, low_variance, near_constant
+from src.features.selection import (
+    ANOVA_ALPHA,
+    CORR_THRESHOLD,
+    NOISE_QUANTILE,
+    drop_correlated,
+    low_variance,
+    near_constant,
+)
 from src.modeling.train import N_JOBS
 from src.modeling.walk_forward import WINDOWS, window_splits
 
@@ -50,11 +57,14 @@ N_BOOT = 500
 def price_targets(bars: pd.DataFrame, bar_hours: int) -> pd.DataFrame:
     close = bars["close"]
     h = FIVE_DAYS_BARS[bar_hours]
-    return pd.DataFrame({
-        "high_next": np.log(bars["high"].shift(-1) / close),
-        "low_next": np.log(bars["low"].shift(-1) / close),
-        "ret_5d": np.log(close.shift(-h) / close),
-    }, index=bars.index)
+    return pd.DataFrame(
+        {
+            "high_next": np.log(bars["high"].shift(-1) / close),
+            "low_next": np.log(bars["low"].shift(-1) / close),
+            "ret_5d": np.log(close.shift(-h) / close),
+        },
+        index=bars.index,
+    )
 
 
 def range_features(bars: pd.DataFrame, bar_hours: int) -> pd.DataFrame:
@@ -81,20 +91,36 @@ def _ridge(p, rs):
 
 
 def _random_forest(p, rs):
-    return RandomForestRegressor(random_state=rs, n_jobs=N_JOBS,
-                                 **{"n_estimators": 200, "max_depth": 6, "min_samples_leaf": 50, **p})
+    return RandomForestRegressor(
+        random_state=rs, n_jobs=N_JOBS, **{"n_estimators": 200, "max_depth": 6, "min_samples_leaf": 50, **p}
+    )
 
 
 def _lightgbm(p, rs):
-    return LGBMRegressor(random_state=rs, n_jobs=N_JOBS, verbosity=-1,
-                         **{"n_estimators": 300, "num_leaves": 15, "learning_rate": 0.03, "min_child_samples": 50,
-                            "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8, **p})
+    return LGBMRegressor(
+        random_state=rs,
+        n_jobs=N_JOBS,
+        verbosity=-1,
+        **{
+            "n_estimators": 300,
+            "num_leaves": 15,
+            "learning_rate": 0.03,
+            "min_child_samples": 50,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.8,
+            **p,
+        },
+    )
 
 
 def _xgboost(p, rs):
-    return XGBRegressor(random_state=rs, n_jobs=N_JOBS, verbosity=0,
-                        **{"n_estimators": 300, "max_depth": 3, "learning_rate": 0.03, "subsample": 0.8,
-                           "colsample_bytree": 0.8, **p})
+    return XGBRegressor(
+        random_state=rs,
+        n_jobs=N_JOBS,
+        verbosity=0,
+        **{"n_estimators": 300, "max_depth": 3, "learning_rate": 0.03, "subsample": 0.8, "colsample_bytree": 0.8, **p},
+    )
 
 
 FACTORIES = {"ridge": _ridge, "random_forest": _random_forest, "xgboost": _xgboost, "lightgbm": _lightgbm}
@@ -125,8 +151,12 @@ MODEL_NAMES = ("har", *FACTORIES)
 
 def build(name: str, params: dict | None = None, seed: int = 0, har_cols: list[str] | None = None):
     if name == "har":
-        return Pipeline([("select", ColumnTransformer([("har", "passthrough", har_cols)], remainder="drop")),
-                         ("ols", LinearRegression())])
+        return Pipeline(
+            [
+                ("select", ColumnTransformer([("har", "passthrough", har_cols)], remainder="drop")),
+                ("ols", LinearRegression()),
+            ]
+        )
     return FACTORIES[name](params or {}, seed)
 
 
@@ -147,9 +177,23 @@ def tune(name, X_tr, y_tr, X_val, y_val, n_trials: int, seed: int = 0) -> dict:
 
 def quantile_model(alpha: float, params: dict, seed: int = 0) -> LGBMRegressor:
     p = {k: v for k, v in params.items()}
-    return LGBMRegressor(objective="quantile", alpha=alpha, random_state=seed, n_jobs=N_JOBS, verbosity=-1,
-                         **{"n_estimators": 300, "num_leaves": 15, "learning_rate": 0.03, "min_child_samples": 50,
-                            "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8, **p})
+    return LGBMRegressor(
+        objective="quantile",
+        alpha=alpha,
+        random_state=seed,
+        n_jobs=N_JOBS,
+        verbosity=-1,
+        **{
+            "n_estimators": 300,
+            "num_leaves": 15,
+            "learning_rate": 0.03,
+            "min_child_samples": 50,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.8,
+            **p,
+        },
+    )
 
 
 # --- feature selection for a continuous target -------------------------------------------------
@@ -162,8 +206,12 @@ def select_regression_features(X_tr, y_tr, X_val, y_val, counts=FEATURE_COUNTS, 
     _, pval = f_regression(Xs[cols], ys)
     mi = mutual_info_regression(Xs[cols], ys, random_state=seed)
     rng = np.random.default_rng(seed)
-    null = np.array([mutual_info_regression(Xs[cols], rng.permutation(ys.to_numpy()), random_state=seed)
-                     for _ in range(N_PERMUTATIONS)])
+    null = np.array(
+        [
+            mutual_info_regression(Xs[cols], rng.permutation(ys.to_numpy()), random_state=seed)
+            for _ in range(N_PERMUTATIONS)
+        ]
+    )
     noise = (pval > ANOVA_ALPHA) & (mi <= np.quantile(null, NOISE_QUANTILE, axis=0))
     mi_s = pd.Series(mi, index=cols)
     keep = [c for c, n in zip(cols, noise) if not n]
@@ -221,9 +269,19 @@ def band_scores(target: str, y, q: dict) -> dict:
 
 
 # --- walk-forward -------------------------------------------------------------------------------------
-def run_price_target(features: pd.DataFrame, targets: pd.DataFrame, close: pd.Series, target: str,
-                     bar_hours: int, model_names=MODEL_NAMES, n_trials: int = 25, windows=WINDOWS,
-                     quarterly: bool = True, seed: int = 0, log=None):
+def run_price_target(
+    features: pd.DataFrame,
+    targets: pd.DataFrame,
+    close: pd.Series,
+    target: str,
+    bar_hours: int,
+    model_names=MODEL_NAMES,
+    n_trials: int = 25,
+    windows=WINDOWS,
+    quarterly: bool = True,
+    seed: int = 0,
+    log=None,
+):
     """Returns (window_rows, quarter_rows, predictions, meta) for one target on one bar size."""
     h = 1 if target != "ret_5d" else FIVE_DAYS_BARS[bar_hours]
     block = max(FIVE_DAYS_BARS[bar_hours], h)
@@ -250,27 +308,57 @@ def run_price_target(features: pd.DataFrame, targets: pd.DataFrame, close: pd.Se
         for a in QUANTILES:
             resid = va[target].to_numpy() - qmodels[a].predict(va[cols])
             shift[a] = float(np.quantile(resid, a))  # empirical a-quantile of residuals -> coverage a on val
-        meta[wname] = {"features": cols, "n_survivors": sel["n_survivors"], "val_mae_by_count": sel["val_mae_by_count"],
-                       "params": params, "quantile_shift": shift}
+        meta[wname] = {
+            "features": cols,
+            "n_survivors": sel["n_survivors"],
+            "val_mae_by_count": sel["val_mae_by_count"],
+            "params": params,
+            "quantile_shift": shift,
+        }
         y, c = win[target], close.reindex(win.index)
         base = baseline_preds(data, tr, win, target, bar_hours)
-        cand = {**{f"baseline:{k}": v for k, v in base.items()},
-                **{n: m.predict(win[use]) for n, (m, use) in fitted.items()}}
+        cand = {
+            **{f"baseline:{k}": v for k, v in base.items()},
+            **{n: m.predict(win[use]) for n, (m, use) in fitted.items()},
+        }
         ref_name = "baseline:zero" if target == "ret_5d" else f"baseline:rolling_mean_{BASELINE_WINDOW}"
         for name, pred in cand.items():
-            row = {"window": wname, "target": target, "model": name, "kind": "baseline" if name.startswith("baseline") else "model",
-                   "n_window": len(win), "n_features": len(cols), **point_scores(y, pred, c)}
+            row = {
+                "window": wname,
+                "target": target,
+                "model": name,
+                "kind": "baseline" if name.startswith("baseline") else "model",
+                "n_window": len(win),
+                "n_features": len(cols),
+                **point_scores(y, pred, c),
+            }
             if not name.startswith("baseline"):
                 row["mae_pvalue_vs_ref"] = block_bootstrap_mae_pvalue(y, pred, cand[ref_name], block)
             rows.append(row)
         qraw = {a: qmodels[a].predict(win[cols]) for a in QUANTILES}
         qcal = {a: qraw[a] + shift[a] for a in QUANTILES}
         for variant, q in (("raw", qraw), ("cal", qcal)):
-            rows.append({"window": wname, "target": target, "model": f"lgbm_quantile_{variant}", "kind": "quantile",
-                         "n_window": len(win), "n_features": len(cols), **point_scores(y, q[0.5], c),
-                         **band_scores(target, y, q)})
-        pdf = pd.DataFrame({"y": y, "close": c, **{f"pred_{n}": cand[n] for n in fitted},
-                            **{f"q{int(a * 100)}": qcal[a] for a in QUANTILES}}, index=win.index)
+            rows.append(
+                {
+                    "window": wname,
+                    "target": target,
+                    "model": f"lgbm_quantile_{variant}",
+                    "kind": "quantile",
+                    "n_window": len(win),
+                    "n_features": len(cols),
+                    **point_scores(y, q[0.5], c),
+                    **band_scores(target, y, q),
+                }
+            )
+        pdf = pd.DataFrame(
+            {
+                "y": y,
+                "close": c,
+                **{f"pred_{n}": cand[n] for n in fitted},
+                **{f"q{int(a * 100)}": qcal[a] for a in QUANTILES},
+            },
+            index=win.index,
+        )
         pdf["window"], pdf["target"] = wname, target
         preds.append(pdf)
         if quarterly:
@@ -279,8 +367,10 @@ def run_price_target(features: pd.DataFrame, targets: pd.DataFrame, close: pd.Se
             best = min((r for r in rows if r["window"] == wname and r["kind"] == "model"), key=lambda r: r["mae"])
             ref = next(r for r in rows if r["window"] == wname and r["model"] == ref_name)
             cal = next(r for r in rows if r["window"] == wname and r["model"] == "lgbm_quantile_cal")
-            log(f"{target} window {wname}: done ({len(cols)} features; best MAE {best['mae']:.5f} {best['model']} vs "
-                f"{ref_name} {ref['mae']:.5f}; band coverage {cal['coverage_10_90']:.3f})")
+            log(
+                f"{target} window {wname}: done ({len(cols)} features; best MAE {best['mae']:.5f} {best['model']} vs "
+                f"{ref_name} {ref['mae']:.5f}; band coverage {cal['coverage_10_90']:.3f})"
+            )
     return pd.DataFrame(rows), pd.DataFrame(qrows), pd.concat(preds), meta
 
 
@@ -291,8 +381,10 @@ def baseline_preds(data, tr, win, target, bar_hours) -> dict[str, np.ndarray]:
     col = {"high_next": "up_move_lag1", "low_next": "down_move_lag1"}[target]
     realised = data[col]
     roll = realised.rolling(BASELINE_WINDOW, min_periods=1).mean()
-    return {"persistence": realised.reindex(win.index).to_numpy(),
-            f"rolling_mean_{BASELINE_WINDOW}": roll.reindex(win.index).to_numpy()}
+    return {
+        "persistence": realised.reindex(win.index).to_numpy(),
+        f"rolling_mean_{BASELINE_WINDOW}": roll.reindex(win.index).to_numpy(),
+    }
 
 
 def quarterly_scores(data, close, target, cols, params, shift, bar_hours, start, end, wname, h, seed) -> list[dict]:
@@ -308,13 +400,23 @@ def quarterly_scores(data, close, target, cols, params, shift, bar_hours, start,
         if len(q) < 50:
             continue
         m = build("lightgbm", params.get("lightgbm"), seed).fit(tr[cols], tr[target])
-        qp = {a: quantile_model(a, params.get("lightgbm", {}), seed).fit(tr[cols], tr[target]).predict(q[cols]) + shift[a]
-              for a in (0.1, 0.9)}
+        qp = {
+            a: quantile_model(a, params.get("lightgbm", {}), seed).fit(tr[cols], tr[target]).predict(q[cols]) + shift[a]
+            for a in (0.1, 0.9)
+        }
         y = q[target].to_numpy()
         base = baseline_preds(data, tr, q, target, bar_hours)
         ref = base["zero"] if target == "ret_5d" else base[f"rolling_mean_{BASELINE_WINDOW}"]
         pred = m.predict(q[cols])
-        out.append({"window": wname, "quarter": str(q0.date()), "target": target, "n": len(q),
-                    "mae": float(mean_absolute_error(y, pred)), "ref_mae": float(mean_absolute_error(y, ref)),
-                    "coverage_10_90": float(np.mean((y >= qp[0.1]) & (y <= qp[0.9])))})
+        out.append(
+            {
+                "window": wname,
+                "quarter": str(q0.date()),
+                "target": target,
+                "n": len(q),
+                "mae": float(mean_absolute_error(y, pred)),
+                "ref_mae": float(mean_absolute_error(y, ref)),
+                "coverage_10_90": float(np.mean((y >= qp[0.1]) & (y <= qp[0.9]))),
+            }
+        )
     return out

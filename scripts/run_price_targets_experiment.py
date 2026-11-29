@@ -61,7 +61,10 @@ def main() -> None:
     quarterly = not a.smoke
     suffix = "_smoke" if a.smoke else ""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"{a.horizon} {a.task}: {len(features)} rows x {features.shape[1]} candidate features, trials={trials}", flush=True)
+    print(
+        f"{a.horizon} {a.task}: {len(features)} rows x {features.shape[1]} candidate features, trials={trials}",
+        flush=True,
+    )
 
     def log(msg: str) -> None:
         print(f"[{a.horizon} {a.task} +{time.time() - t0:6.0f}s] {msg}", flush=True)
@@ -69,8 +72,9 @@ def main() -> None:
     if a.task == "dir5d":
         models = ["logistic_regression", "lightgbm", "soft_voting"] if a.smoke else [*BASE_MODEL_NAMES, *ENSEMBLE_NAMES]
         builder = TargetBuilder(bars, hourly, bar_hours, horizon=FIVE_DAYS_BARS[bar_hours])
-        rows, qrows, preds, meta = run_target(features, builder, "binary", models, trials, windows,
-                                              quarterly=quarterly, seed=a.seed, log=log)
+        rows, qrows, preds, meta = run_target(
+            features, builder, "binary", models, trials, windows, quarterly=quarterly, seed=a.seed, log=log
+        )
         stem = OUT_DIR / f"{a.horizon}_dir5d{suffix}"
         ranking = pd.concat({v: rank_models(rows, v) for v in ("cal", "raw")}, names=["variant"])
         ranking.to_csv(f"{stem}_ranking.csv")
@@ -80,9 +84,20 @@ def main() -> None:
 
     models = ["har", "ridge", "lightgbm"] if a.smoke else list(MODEL_NAMES)
     targets = price_targets(bars, bar_hours)
-    for target in (["high_next", "low_next"] if a.task == "highlow" else ["ret_5d"]):
-        rows, qrows, preds, meta = run_price_target(features, targets, bars["close"], target, bar_hours, models,
-                                                    trials, windows, quarterly=quarterly, seed=a.seed, log=log)
+    for target in ["high_next", "low_next"] if a.task == "highlow" else ["ret_5d"]:
+        rows, qrows, preds, meta = run_price_target(
+            features,
+            targets,
+            bars["close"],
+            target,
+            bar_hours,
+            models,
+            trials,
+            windows,
+            quarterly=quarterly,
+            seed=a.seed,
+            log=log,
+        )
         stem = OUT_DIR / f"{a.horizon}_{target}{suffix}"
         _save(stem, rows, qrows, preds, meta)
         summary = rows.groupby(["model", "kind"])[["mae", "r2", "mae_price", "sign_acc"]].mean().sort_values("mae")

@@ -112,8 +112,7 @@ def refresh_overview() -> JSONResponse:
 @app.get("/api/data/status")
 def data_status() -> JSONResponse:
     st = updater.status if SYNC_ENABLED else update.read_status()
-    return ok({**st.__dict__, "syncing": updater.running, "auto_sync": SYNC_ENABLED,
-               "every_seconds": SYNC_EVERY})
+    return ok({**st.__dict__, "syncing": updater.running, "auto_sync": SYNC_ENABLED, "every_seconds": SYNC_EVERY})
 
 
 @app.post("/api/data/sync")
@@ -136,15 +135,23 @@ class StartRequest(BaseModel):
     initial_cash: float = Field(1000.0, gt=0, le=1e9)
     risk_profile: Literal["aggressive", "neutral", "conservative"] = "neutral"
     analysts: list[Literal["trend", "momentum", "volatility", "volume", "sentiment", "quant", "news"]] = Field(
-        default_factory=lambda: list(DEFAULT_CONFIG["analysts"]), min_length=1)
+        default_factory=lambda: list(DEFAULT_CONFIG["analysts"]), min_length=1
+    )
     max_debate_rounds: int = Field(2, ge=1, le=4)
     max_risk_rounds: int = Field(1, ge=1, le=3)
 
 
 @app.get("/api/agents/config")
 def agents_config() -> JSONResponse:
-    return ok({"defaults": DEFAULT_CONFIG, "interval_presets": INTERVAL_PRESETS,
-               "replay_intervals": REPLAY_INTERVALS, "live_intervals": LIVE_INTERVALS, "periods": list(PERIODS)})
+    return ok(
+        {
+            "defaults": DEFAULT_CONFIG,
+            "interval_presets": INTERVAL_PRESETS,
+            "replay_intervals": REPLAY_INTERVALS,
+            "live_intervals": LIVE_INTERVALS,
+            "periods": list(PERIODS),
+        }
+    )
 
 
 @app.post("/api/session/start")
@@ -153,11 +160,17 @@ def start_session(req: StartRequest) -> JSONResponse:
     with _session_lock:
         if _session is not None:
             _session.stop()
-        cfg = {"initial_cash": req.initial_cash, "risk_profile": req.risk_profile, "analysts": list(req.analysts),
-               "max_debate_rounds": req.max_debate_rounds, "max_risk_rounds": req.max_risk_rounds}
+        cfg = {
+            "initial_cash": req.initial_cash,
+            "risk_profile": req.risk_profile,
+            "analysts": list(req.analysts),
+            "max_debate_rounds": req.max_debate_rounds,
+            "max_risk_rounds": req.max_risk_rounds,
+        }
         try:
-            _session = TradingSession(mode=req.mode, interval=req.interval, period=req.period,
-                                      speed=req.speed, cfg=cfg).start()
+            _session = TradingSession(
+                mode=req.mode, interval=req.interval, period=req.period, speed=req.speed, cfg=cfg
+            ).start()
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return ok(_session.snapshot())

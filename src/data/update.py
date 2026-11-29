@@ -129,8 +129,11 @@ def _sync_sentiment(status: SyncStatus) -> None:
         merged = new if old is None else pd.concat([old, new])
         merged = merged[~merged.index.duplicated(keep="last")].sort_index()
         merged.to_parquet(FUNDING_FILE)
-        status.sentiment["funding"] = {"ok": True, "rows": len(merged),
-                                       "last": merged.index.max().isoformat() if len(merged) else None}
+        status.sentiment["funding"] = {
+            "ok": True,
+            "rows": len(merged),
+            "last": merged.index.max().isoformat() if len(merged) else None,
+        }
     except Exception as exc:  # optional source
         status.sentiment["funding"] = {"ok": False, "error": str(exc)[:200]}
     try:
@@ -244,8 +247,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     while True:
         st = sync(with_sentiment=not args.no_sentiment)
-        msg = (f"data up to {st.last_candle} | +{st.added} new candles | "
-               f"{st.live_candles} candles since the snapshot")
+        msg = f"data up to {st.last_candle} | +{st.added} new candles | {st.live_candles} candles since the snapshot"
         print(msg if st.ok else f"sync failed: {st.error}")
         if not args.watch:
             break

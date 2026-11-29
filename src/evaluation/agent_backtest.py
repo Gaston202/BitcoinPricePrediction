@@ -80,7 +80,7 @@ class MarketData:
     """Indicator tables per interval, with sentiment and both news scores attached."""
 
     frames: dict[str, pd.DataFrame]
-    tables: dict[tuple[str, str], pd.DataFrame]   # (interval, news scorer) -> indicators
+    tables: dict[tuple[str, str], pd.DataFrame]  # (interval, news scorer) -> indicators
     p_up: dict[pd.Timestamp, pd.Series] = field(default_factory=dict)  # window start -> 1h quant P(up)
 
     @classmethod
@@ -101,6 +101,7 @@ class MarketData:
 def with_quant(ind: pd.DataFrame, hourly: pd.DataFrame, start: pd.Timestamp) -> pd.DataFrame:
     """Add the LightGBM's P(up) to a 1h table, trained only on candles before `start`."""
     from src.agents.session import add_quant
+
     out = ind.copy()
     add_quant(out, start, hourly, strict=True)
     return out
@@ -111,8 +112,9 @@ def window_bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     return DEVELOPMENT if window == "development" else WINDOWS[window][:2]
 
 
-def window_table(data: MarketData, interval: str, window: str, team: str = "core",
-                 use_quant: bool = True) -> pd.DataFrame:
+def window_table(
+    data: MarketData, interval: str, window: str, team: str = "core", use_quant: bool = True
+) -> pd.DataFrame:
     """The indicator rows of one window, ready for the agent and the baselines."""
     start, end = window_bounds(window)
     ind = data.table(interval, TEAM_NEWS_SCORER.get(team, "llm"))

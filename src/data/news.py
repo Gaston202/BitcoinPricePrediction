@@ -43,7 +43,7 @@ COLUMNS = ["day", "source", "rank", "seen_at", "title", "domain", "url"]
 TIMEOUT = 60
 MAX_RETRIES = 4
 BLOCKED_PAUSE = 600.0  # after MAX_RETRIES failures in a row: pause, then try the same day again
-BLOCKED_ROUNDS = 3     # pauses per day before the day is skipped (a later run tries it again)
+BLOCKED_ROUNDS = 3  # pauses per day before the day is skipped (a later run tries it again)
 
 # A headline must name Bitcoin or crypto to count (search APIs also match body text).
 RELEVANT = re.compile(r"\b(?:bitcoins?|btc|crypto|cryptocurrenc\w*)\b", re.IGNORECASE)
@@ -65,8 +65,15 @@ def _day_bounds(day: pd.Timestamp) -> tuple[int, int]:
 
 
 def fetch_gdelt(day: pd.Timestamp, session: requests.Session) -> list[dict]:
-    params = {"query": GDELT_QUERY, "mode": "artlist", "format": "json", "sort": "hybridrel",
-              "maxrecords": 75, "startdatetime": f"{day:%Y%m%d}000000", "enddatetime": f"{day:%Y%m%d}235959"}
+    params = {
+        "query": GDELT_QUERY,
+        "mode": "artlist",
+        "format": "json",
+        "sort": "hybridrel",
+        "maxrecords": 75,
+        "startdatetime": f"{day:%Y%m%d}000000",
+        "enddatetime": f"{day:%Y%m%d}235959",
+    }
     resp = session.get(GDELT_URL, params=params, timeout=TIMEOUT)
     text = resp.text.strip()
     if text.startswith("{"):
@@ -78,26 +85,36 @@ def fetch_gdelt(day: pd.Timestamp, session: requests.Session) -> list[dict]:
 
 def fetch_hn(day: pd.Timestamp, session: requests.Session) -> list[dict]:
     start, end = _day_bounds(day)
-    params = {"query": "bitcoin", "tags": "story", "hitsPerPage": 200,
-              "numericFilters": f"created_at_i>={start},created_at_i<{end}"}
+    params = {
+        "query": "bitcoin",
+        "tags": "story",
+        "hitsPerPage": 200,
+        "numericFilters": f"created_at_i>={start},created_at_i<{end}",
+    }
     # A fresh connection per request: long-lived keep-alive connections to Algolia were seen to
     # stall far beyond the read timeout. (connect, read) timeouts keep a stuck call short.
     resp = requests.get(HN_URL, params=params, timeout=(5, 20))
     if resp.status_code != 200:
         raise NewsError(f"HN search answered {resp.status_code}")
-    return [{k: h.get(k) for k in ("title", "url", "created_at", "points", "num_comments")}
-            for h in resp.json().get("hits", [])]
+    return [
+        {k: h.get(k) for k in ("title", "url", "created_at", "points", "num_comments")}
+        for h in resp.json().get("hits", [])
+    ]
 
 
 def tidy_gdelt(articles: list[dict]) -> pd.DataFrame:
     if not articles:
         return pd.DataFrame(columns=["rank", "seen_at", "title", "domain", "url"])
     df = pd.DataFrame(articles)
-    return pd.DataFrame({
-        "rank": range(len(df)),  # GDELT's relevance order, most relevant first
-        "seen_at": pd.to_datetime(df["seendate"], format="%Y%m%dT%H%M%SZ", utc=True),
-        "title": df["title"], "domain": df["domain"], "url": df["url"],
-    })
+    return pd.DataFrame(
+        {
+            "rank": range(len(df)),  # GDELT's relevance order, most relevant first
+            "seen_at": pd.to_datetime(df["seendate"], format="%Y%m%dT%H%M%SZ", utc=True),
+            "title": df["title"],
+            "domain": df["domain"],
+            "url": df["url"],
+        }
+    )
 
 
 def tidy_hn(hits: list[dict]) -> pd.DataFrame:
@@ -107,13 +124,15 @@ def tidy_hn(hits: list[dict]) -> pd.DataFrame:
     df["points"] = pd.to_numeric(df["points"], errors="coerce").fillna(0)
     df = df.sort_values("points", ascending=False)  # community attention as the relevance rank
     url = df["url"].fillna("")
-    return pd.DataFrame({
-        "rank": range(len(df)),
-        "seen_at": pd.to_datetime(df["created_at"], utc=True),
-        "title": df["title"].fillna(""),
-        "domain": url.str.extract(r"https?://(?:www\.)?([^/]+)", expand=False).fillna("news.ycombinator.com"),
-        "url": url,
-    })
+    return pd.DataFrame(
+        {
+            "rank": range(len(df)),
+            "seen_at": pd.to_datetime(df["created_at"], utc=True),
+            "title": df["title"].fillna(""),
+            "domain": url.str.extract(r"https?://(?:www\.)?([^/]+)", expand=False).fillna("news.ycombinator.com"),
+            "url": url,
+        }
+    )
 
 
 SOURCES: dict[str, tuple[Callable, Callable, float, float]] = {
@@ -151,8 +170,9 @@ def cache_dir(source: str) -> Path:
     return NEWS_DIR / source
 
 
-def _fetch_with_retries(fetch: Callable, day: pd.Timestamp, session: requests.Session,
-                        wait: float = 30.0) -> list[dict]:
+def _fetch_with_retries(
+    fetch: Callable, day: pd.Timestamp, session: requests.Session, wait: float = 30.0
+) -> list[dict]:
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             return fetch(day, session)
@@ -163,8 +183,7 @@ def _fetch_with_retries(fetch: Callable, day: pd.Timestamp, session: requests.Se
     raise NewsError(f"no answer for {day:%Y-%m-%d} after {MAX_RETRIES} tries")
 
 
-def download(start: str, end: str, source: str = "hn", fetch: Callable | None = None,
-             gap: float | None = None) -> int:
+def download(start: str, end: str, source: str = "hn", fetch: Callable | None = None, gap: float | None = None) -> int:
     """Fill the per-day cache of one source for [start, end]. Returns the days downloaded.
 
     A day that still fails after BLOCKED_ROUNDS pauses (a permanent error, or a block that
@@ -205,8 +224,10 @@ def download(start: str, end: str, source: str = "hn", fetch: Callable | None = 
 # --------------------------------------------------------------------------- snapshot
 def build_snapshot(source: str = "hn", out: Path = HEADLINES_FILE) -> pd.DataFrame:
     """Merge one source's cached days into the frozen headline table."""
-    frames = [tidy_day(json.loads(p.read_text()), pd.Timestamp(p.stem, tz="UTC"), source)
-              for p in sorted(cache_dir(source).glob("*.json"))]
+    frames = [
+        tidy_day(json.loads(p.read_text()), pd.Timestamp(p.stem, tz="UTC"), source)
+        for p in sorted(cache_dir(source).glob("*.json"))
+    ]
     frames = [f for f in frames if len(f)]
     if not frames:
         raise NewsError(f"no relevant headlines cached in {cache_dir(source)}")

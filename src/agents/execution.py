@@ -61,9 +61,17 @@ class Wallet:
                 self.btc, self.avg_entry = 0.0, None
             side, notional = "SELL", proceeds
         self.fees_paid += fee
-        trade = {"timestamp": timestamp, "side": side, "price": price, "notional": notional,
-                 "qty": qty, "fee": fee, "target": target, "exposure_after": self.exposure(price),
-                 "reason": reason}
+        trade = {
+            "timestamp": timestamp,
+            "side": side,
+            "price": price,
+            "notional": notional,
+            "qty": qty,
+            "fee": fee,
+            "target": target,
+            "exposure_after": self.exposure(price),
+            "reason": reason,
+        }
         self.trades.append(trade)
         return trade
 
@@ -81,17 +89,17 @@ def trader(plan: ResearchPlan, row: dict, current_exposure: float, cfg: dict) ->
     action = "Buy" if target > current_exposure + 1e-9 else "Sell" if target < current_exposure - 1e-9 else "Hold"
     stop = price - cfg["stop_atr_mult"] * atr if atr and target > 0 else None
     tp = price + cfg["take_profit_atr_mult"] * atr if atr and target > 0 else None
-    reasoning = (f"Research rating {rating} (conviction {plan.conviction:+.2f}) -> target {target:.0%} of the "
-                 f"wallet in BTC (now {current_exposure:.0%}).")
+    reasoning = (
+        f"Research rating {rating} (conviction {plan.conviction:+.2f}) -> target {target:.0%} of the "
+        f"wallet in BTC (now {current_exposure:.0%})."
+    )
     if stop:
         reasoning += f" Stop-loss {stop:,.0f} ({cfg['stop_atr_mult']:g} ATR), take-profit {tp:,.0f}."
-    return TraderProposal(action, float(target), float(current_exposure), float(price),
-                          stop, tp, reasoning)
+    return TraderProposal(action, float(target), float(current_exposure), float(price), stop, tp, reasoning)
 
 
 # --------------------------------------------------------------------------- risk team
-def risk_debate(proposal: TraderProposal, plan: ResearchPlan, row: dict, drawdown: float,
-                cfg: dict) -> list[RiskView]:
+def risk_debate(proposal: TraderProposal, plan: ResearchPlan, row: dict, drawdown: float, cfg: dict) -> list[RiskView]:
     views: list[RiskView] = []
     target = proposal.target_exposure
     turbulent = (row.get("vol_ratio") or 1) > cfg["high_vol_ratio"]
@@ -119,14 +127,18 @@ def risk_debate(proposal: TraderProposal, plan: ResearchPlan, row: dict, drawdow
             worries.append("price is below its 200-candle average")
         if worries and cons > cap:
             cons = cap
-        c_arg = (f"Caps exposure at {cons:.0%} because " + ", ".join(worries) + "."
-                 if worries and cons < target else "No objection to the trader's size.")
+        c_arg = (
+            f"Caps exposure at {cons:.0%} because " + ", ".join(worries) + "."
+            if worries and cons < target
+            else "No objection to the trader's size."
+        )
         views.append(RiskView("Conservative Analyst", rnd, cons, c_arg))
 
         # Neutral: midpoint of the two.
         neu = (agg + cons) / 2
-        views.append(RiskView("Neutral Analyst", rnd, neu,
-                              f"Splits the difference between {agg:.0%} and {cons:.0%}: {neu:.0%}."))
+        views.append(
+            RiskView("Neutral Analyst", rnd, neu, f"Splits the difference between {agg:.0%} and {cons:.0%}: {neu:.0%}.")
+        )
         target = neu  # the next round starts from the neutral compromise
     return views
 
@@ -136,8 +148,8 @@ def risk_debate(proposal: TraderProposal, plan: ResearchPlan, row: dict, drawdow
 class ManagerState:
     """What the portfolio manager remembers between candles."""
 
-    last_trade_step: int = -10**9
-    paused_until: int = -1           # no new buying before this step (after the kill switch)
+    last_trade_step: int = -(10**9)
+    paused_until: int = -1  # no new buying before this step (after the kill switch)
     stop_loss: float | None = None
     take_profit: float | None = None
     # After a take-profit the trade is considered finished: adding exposure again needs a
@@ -146,8 +158,17 @@ class ManagerState:
     reentry_blocked: bool = False
 
 
-def portfolio_manager(plan: ResearchPlan, proposal: TraderProposal, views: list[RiskView], row: dict,
-                      wallet: Wallet, peak: float, step: int, ms: ManagerState, cfg: dict) -> FinalDecision:
+def portfolio_manager(
+    plan: ResearchPlan,
+    proposal: TraderProposal,
+    views: list[RiskView],
+    row: dict,
+    wallet: Wallet,
+    peak: float,
+    step: int,
+    ms: ManagerState,
+    cfg: dict,
+) -> FinalDecision:
     price = row["close"]
     current = wallet.exposure(price)
     reasons: list[str] = []
@@ -176,8 +197,10 @@ def portfolio_manager(plan: ResearchPlan, proposal: TraderProposal, views: list[
     if drawdown <= -cfg["max_drawdown"] and current > 0:
         target, forced, exit_reason = 0.0, True, "kill_switch"
         ms.paused_until = step + cfg["pause_bars_after_kill"]
-        reasons.append(f"KILL SWITCH: wallet {drawdown:.0%} below peak. Go to cash and pause "
-                       f"{cfg['pause_bars_after_kill']} candles.")
+        reasons.append(
+            f"KILL SWITCH: wallet {drawdown:.0%} below peak. Go to cash and pause "
+            f"{cfg['pause_bars_after_kill']} candles."
+        )
     elif step < ms.paused_until and target > current:
         target = current
         reasons.append("Trading paused after the kill switch - no new buying yet.")
@@ -187,11 +210,14 @@ def portfolio_manager(plan: ResearchPlan, proposal: TraderProposal, views: list[
     if not forced:
         if abs(change) < cfg["min_rebalance"] - 1e-9:
             approved = False
-            reasons.append(f"Change of {change:+.0%} is below the {cfg['min_rebalance']:.0%} minimum - not worth the fees.")
+            reasons.append(
+                f"Change of {change:+.0%} is below the {cfg['min_rebalance']:.0%} minimum - not worth the fees."
+            )
         elif step - ms.last_trade_step < cfg["min_hold_bars"]:
             approved = False
-            reasons.append(f"Cooldown: last trade was {step - ms.last_trade_step} candle(s) ago "
-                           f"(minimum {cfg['min_hold_bars']}).")
+            reasons.append(
+                f"Cooldown: last trade was {step - ms.last_trade_step} candle(s) ago (minimum {cfg['min_hold_bars']})."
+            )
     if not approved:
         target = current
     action = "BUY" if target > current + 1e-9 else "SELL" if target < current - 1e-9 else "HOLD"
@@ -199,5 +225,14 @@ def portfolio_manager(plan: ResearchPlan, proposal: TraderProposal, views: list[
         reasons.append(f"Approved: {action} to {target:.0%} BTC.")
     elif action == "HOLD" and approved:
         reasons.append("Nothing to change.")
-    return FinalDecision(plan.rating, action, approved, float(target), float(current), reasons,
-                         proposal.stop_loss, proposal.take_profit, exit_reason if action != "HOLD" else None)
+    return FinalDecision(
+        plan.rating,
+        action,
+        approved,
+        float(target),
+        float(current),
+        reasons,
+        proposal.stop_loss,
+        proposal.take_profit,
+        exit_reason if action != "HOLD" else None,
+    )

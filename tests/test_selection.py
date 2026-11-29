@@ -5,9 +5,18 @@ import pandas as pd
 import pytest
 
 from src.features.returns import DOWN, FLAT, UP
-from src.features.selection import (correlated_pairs, drop_correlated, fit_pca, load_selected_features,
-                                    low_variance, near_constant, pca_transform, relevance,
-                                    save_manifest, select_features)
+from src.features.selection import (
+    correlated_pairs,
+    drop_correlated,
+    fit_pca,
+    load_selected_features,
+    low_variance,
+    near_constant,
+    pca_transform,
+    relevance,
+    save_manifest,
+    select_features,
+)
 
 
 def _frame(n=600, seed=1):
@@ -18,13 +27,15 @@ def _frame(n=600, seed=1):
     """
     rng = np.random.default_rng(seed)
     signal = rng.normal(size=n)
-    X = pd.DataFrame({
-        "signal": signal,
-        "signal_copy": signal + rng.normal(scale=0.05, size=n),
-        "noise": rng.normal(size=n),
-        "constant": np.ones(n),
-        "almost_constant": np.r_[np.zeros(n - 5), np.ones(5)],
-    })
+    X = pd.DataFrame(
+        {
+            "signal": signal,
+            "signal_copy": signal + rng.normal(scale=0.05, size=n),
+            "noise": rng.normal(size=n),
+            "constant": np.ones(n),
+            "almost_constant": np.r_[np.zeros(n - 5), np.ones(5)],
+        }
+    )
     y = pd.Series(np.where(signal > 0.5, UP, np.where(signal < -0.5, DOWN, FLAT)))
     return X, y
 
@@ -44,8 +55,7 @@ def test_relevance_separates_signal_from_noise():
 
 
 def test_drop_correlated_keeps_higher_mi_member_of_a_pair():
-    corr = pd.DataFrame([[1.0, 0.95, 0.1], [0.95, 1.0, 0.1], [0.1, 0.1, 1.0]],
-                        index=list("abc"), columns=list("abc"))
+    corr = pd.DataFrame([[1.0, 0.95, 0.1], [0.95, 1.0, 0.1], [0.1, 0.1, 1.0]], index=list("abc"), columns=list("abc"))
     dropped = drop_correlated(corr, pd.Series({"a": 0.01, "b": 0.05, "c": 0.02}), threshold=0.85)
     assert list(dropped) == ["a"]
     assert "correlated with b" in dropped["a"]
@@ -67,8 +77,9 @@ def test_select_features_end_to_end():
     X, y = _frame()
     manifest = select_features(X, y)
     assert manifest["selected"] == ["signal"] or manifest["selected"] == ["signal_copy"]
-    assert set(manifest["dropped"]) == {"signal", "signal_copy", "noise", "constant",
-                                        "almost_constant"} - set(manifest["selected"])
+    assert set(manifest["dropped"]) == {"signal", "signal_copy", "noise", "constant", "almost_constant"} - set(
+        manifest["selected"]
+    )
     assert manifest["params"]["fit_on"] == "train"
 
 

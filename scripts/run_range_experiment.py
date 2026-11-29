@@ -52,14 +52,23 @@ def main() -> None:
     def log(msg: str) -> None:
         print(f"[range +{time.time() - t0:5.0f}s] {msg}", flush=True)
 
-    results, preds = run_range_walk_forward(ds, FEATURE_COLUMNS + RANGE_FEATURE_COLUMNS, args.models,
-                                            n_trials=args.trials, seed=args.seed,
-                                            return_predictions=True, log=log)
+    results, preds = run_range_walk_forward(
+        ds,
+        FEATURE_COLUMNS + RANGE_FEATURE_COLUMNS,
+        args.models,
+        n_trials=args.trials,
+        seed=args.seed,
+        return_predictions=True,
+        log=log,
+    )
     results.to_csv(OUT_DIR / "range_wf.csv", index=False)
     long = pd.concat({k: v for k, v in preds.items()}, names=["window", "target", "model", "open_time"])
     long.rename("prediction").reset_index().to_csv(OUT_DIR / "range_predictions.csv", index=False)
-    summary = (results.groupby(["target", "model", "kind"])[["mae", "rmse", "r2", "breach_rate"]]
-               .mean().sort_values(["target", "mae"]))
+    summary = (
+        results.groupby(["target", "model", "kind"])[["mae", "rmse", "r2", "breach_rate"]]
+        .mean()
+        .sort_values(["target", "mae"])
+    )
     summary.to_csv(OUT_DIR / "range_summary.csv")
     log(f"done, saved to {OUT_DIR}")
     print(summary.round(4).to_string(), flush=True)

@@ -23,8 +23,17 @@ def _ohlcv(n=300, seed=0):
     low = np.minimum(open_, close) * (1 - rng.uniform(0.001, 0.02, n))
     idx = pd.date_range("2020-01-01", periods=n, freq="D", tz="UTC", name="open_time")
     volume = rng.uniform(50, 150, n)
-    return pd.DataFrame({"open": open_, "high": high, "low": low, "close": close, "volume": volume,
-                         "taker_buy_base_volume": volume * rng.uniform(0.4, 0.6, n)}, index=idx)
+    return pd.DataFrame(
+        {
+            "open": open_,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume,
+            "taker_buy_base_volume": volume * rng.uniform(0.4, 0.6, n),
+        },
+        index=idx,
+    )
 
 
 def test_paper_indicators_has_documented_columns_and_no_nans_after_warmup():
@@ -40,7 +49,7 @@ def test_paper_indicators_never_look_ahead():
     t = 200
     base = paper_indicators(df)
     shocked = df.copy()
-    shocked.iloc[t + 1:, :] *= 3.0
+    shocked.iloc[t + 1 :, :] *= 3.0
     after = paper_indicators(shocked)
     pd.testing.assert_frame_equal(base.iloc[: t + 1], after.iloc[: t + 1])
 
