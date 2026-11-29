@@ -275,13 +275,12 @@ Do this only after you agree to make the dashboard public.
    verdict, a 4-hour Replay on **Agent trading**, and **Report figures**.
 8. To deploy a later commit: the service → **Manual Deploy** → **Deploy latest commit**.
 
-Environment variables (all optional: the Blueprint sets the first three, and nothing is secret):
+Environment variables (all optional: the Blueprint sets the first two, and nothing is secret):
 
 | Variable | Blueprint value | Effect |
 |---|---|---|
 | `BTC_SYNC` | `0` | `1` downloads new Binance candles in the background every `BTC_SYNC_EVERY` seconds. They are lost at the next restart. |
 | `BTC_ALLOW_SYNC` | `0` | `1` shows **Sync now** to every visitor, so anyone could change the data everybody sees |
-| `BINANCE_USE_DATA_API` | `1` | the data-collection script uses Binance's market-data mirror; the dashboard falls back to it by itself |
 | `BTC_SYNC_EVERY` | not set (300) | seconds between background syncs when `BTC_SYNC=1` |
 | `PORT` | set by Render | never set it yourself |
 

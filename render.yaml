@@ -18,7 +18,3 @@ services:
       # ...and no "Sync now" button: every visitor sees the same data.
       - key: BTC_ALLOW_SYNC
         value: "0"
-      # Use Binance's market-data mirror (data-api.binance.vision) for data collection. The dashboard's
-      # own client already falls back to that mirror by itself when api.binance.com answers 451.
-      - key: BINANCE_USE_DATA_API
-        value: "1"
