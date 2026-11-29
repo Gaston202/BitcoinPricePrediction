@@ -50,6 +50,16 @@ python -m pip install -r requirements.txt
 python -c "import pandas, sklearn, lightgbm, fastapi, uvicorn; print('Ready')"
 ```
 
+- **macOS:** LightGBM needs the OpenMP runtime, which macOS does not ship. If the check above fails with
+  `Library not loaded: @rpath/libomp.dylib`, install it once with [Homebrew](https://brew.sh): `brew install libomp`.
+- **Contributing code?** Also install the development tools and the pre-commit hook, so ruff lints and formats
+  every commit the same way CI does:
+
+  ```powershell
+  python -m pip install -r requirements-dev.txt
+  pre-commit install
+  ```
+
 ## 5. Prepare the data (first time only)
 
 The raw Binance snapshot (2017-08 → 2026-09-30) is already in `data/raw/` - **no download needed** for it.
@@ -133,6 +143,13 @@ python -m pytest -q tests/test_news.py tests/test_portfolio.py                  
 
 The tests never call Binance, Hacker News or OpenRouter (the network is faked), so they pass offline. GitHub runs
 them on every push (`.github/workflows/tests.yml`). On macOS/Linux, `make test` does the same.
+
+CI also runs the linter. To check locally before pushing (`make lint` on macOS/Linux):
+
+```powershell
+ruff check .            # lint
+ruff format --check .   # formatting (drop --check to apply it)
+```
 
 ## 10. Run all the notebooks (full analysis)
 

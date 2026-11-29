@@ -1,5 +1,6 @@
 # One-command pipeline. Every step reads frozen inputs, so reruns give the same numbers.
 #   make test         unit tests (offline)
+#   make lint         ruff lint + format check (needs requirements-dev.txt)
 #   make data         cleaned + model-ready data (notebooks 02 and 04)
 #   make news         download headlines (resumable) and freeze them
 #   make sentiment    lexicon scores; `make sentiment-llm` adds the LLM scores (needs OPENROUTER_API_KEY)
@@ -10,10 +11,14 @@
 PY ?= python
 NEWS_SOURCE ?= hn
 
-.PHONY: test data news sentiment sentiment-llm tune agent notebooks all
+.PHONY: test lint data news sentiment sentiment-llm tune agent notebooks all
 
 test:
 	$(PY) -m pytest -q
+
+lint:
+	$(PY) -m ruff check .
+	$(PY) -m ruff format --check .
 
 data:
 	$(PY) -m jupyter nbconvert --to notebook --execute --inplace notebooks/02_data_quality.ipynb
