@@ -69,19 +69,39 @@ def main() -> None:
     def log(msg: str) -> None:
         print(f"[{a.horizon} {a.task} +{time.time() - t0:6.0f}s] {msg}", flush=True)
 
-    if a.task == "dir5d":
-        models = ["logistic_regression", "lightgbm", "soft_voting"] if a.smoke else [*BASE_MODEL_NAMES, *ENSEMBLE_NAMES]
-        builder = TargetBuilder(bars, hourly, bar_hours, horizon=FIVE_DAYS_BARS[bar_hours])
-        rows, qrows, preds, meta = run_target(
-            features, builder, "binary", models, trials, windows, quarterly=quarterly, seed=a.seed, log=log
-        )
-        stem = OUT_DIR / f"{a.horizon}_dir5d{suffix}"
-        ranking = pd.concat({v: rank_models(rows, v) for v in ("cal", "raw")}, names=["variant"])
-        ranking.to_csv(f"{stem}_ranking.csv")
-        _save(stem, rows, qrows, preds, meta)
-        print(ranking.loc["cal"].round(3).to_string(), flush=True)
-        return
+    def stem(name: str) -> Path:
+        return OUT_DIR / f"{a.horizon}_{name}{suffix}"
 
+    if a.task == "dir5d":
+        _run_dir5d(
+            a,
+            features,
+            TargetBuilder(bars, hourly, bar_hours, horizon=FIVE_DAYS_BARS[bar_hours]),
+            trials,
+            windows,
+            quarterly,
+            stem,
+            log,
+        )
+    else:
+        _run_price_levels(a, features, bars, bar_hours, trials, windows, quarterly, stem, log)
+
+
+def _run_dir5d(a, features, builder, trials, windows, quarterly, stem, log) -> None:
+    """The 5-day direction classifiers (the multi-horizon pipeline on a 5-day label)."""
+    models = ["logistic_regression", "lightgbm", "soft_voting"] if a.smoke else [*BASE_MODEL_NAMES, *ENSEMBLE_NAMES]
+    rows, qrows, preds, meta = run_target(
+        features, builder, "binary", models, trials, windows, quarterly=quarterly, seed=a.seed, log=log
+    )
+    out = stem("dir5d")
+    ranking = pd.concat({v: rank_models(rows, v) for v in ("cal", "raw")}, names=["variant"])
+    ranking.to_csv(f"{out}_ranking.csv")
+    _save(out, rows, qrows, preds, meta)
+    print(ranking.loc["cal"].round(3).to_string(), flush=True)
+
+
+def _run_price_levels(a, features, bars, bar_hours, trials, windows, quarterly, stem, log) -> None:
+    """Next-bar high / low, or the 5-day return, as regression targets."""
     models = ["har", "ridge", "lightgbm"] if a.smoke else list(MODEL_NAMES)
     targets = price_targets(bars, bar_hours)
     for target in ["high_next", "low_next"] if a.task == "highlow" else ["ret_5d"]:
@@ -98,8 +118,7 @@ def main() -> None:
             seed=a.seed,
             log=log,
         )
-        stem = OUT_DIR / f"{a.horizon}_{target}{suffix}"
-        _save(stem, rows, qrows, preds, meta)
+        _save(stem(target), rows, qrows, preds, meta)
         summary = rows.groupby(["model", "kind"])[["mae", "r2", "mae_price", "sign_acc"]].mean().sort_values("mae")
         print(summary.round(5).to_string(), flush=True)
         log(f"{target} done")

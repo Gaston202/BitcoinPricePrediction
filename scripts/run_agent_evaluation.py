@@ -32,8 +32,6 @@ from src.agents.config import INTERVAL_PRESETS  # noqa: E402
 from src.evaluation import agent_experiments as ex  # noqa: E402
 from src.evaluation.agent_backtest import MarketData  # noqa: E402
 
-logger = logging.getLogger("agent_evaluation")
-
 
 def step_tune(data: MarketData) -> None:
     grid = ex.tune_presets(data)
