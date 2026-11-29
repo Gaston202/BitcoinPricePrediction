@@ -12,10 +12,19 @@ from src.evaluation.agent_backtest import DEVELOPMENT, MarketData
 
 
 def test_backbone_target_is_flat_below_the_trend_and_floored_above_it():
-    trend_on = pd.Series([0.0, 1.0, 1.0, 1.0])
-    agent = pd.Series([1.0, 0.0, 0.4, 1.0])
-    assert list(ex.backbone_target(trend_on, agent, 0.0)) == [0.0, 0.0, 0.4, 1.0]
-    assert list(ex.backbone_target(trend_on, agent, 0.5)) == pytest.approx([0.0, 0.5, 0.7, 1.0])
+    trend_on = pd.Series([0.0, 1.0, 1.0, 1.0, 0.0])
+    agent = pd.Series([1.0, 0.0, 0.4, 1.0, 1.0])
+    floored = ex.backbone_target(trend_on, agent, 0.5)
+    assert floored.tolist() == pytest.approx([0.0, 0.5, 0.7, 1.0, 0.0])
+
+
+def test_backbone_trades_only_when_the_agent_or_the_trend_changes():
+    """A held level gives NaN (no trade), so price drift is never rebalanced away."""
+    trend_on = pd.Series([1.0, 1.0, 1.0, 0.0, 0.0, 1.0])
+    agent = pd.Series([0.6, 0.6, 0.6, 0.6, 0.6, 0.6])
+    target = ex.backbone_target(trend_on, agent, 0.0)
+    assert target.isna().tolist() == [False, True, True, False, True, False]
+    assert target.dropna().tolist() == [0.6, 0.0, 0.6]
 
 
 def test_trend_backbone_reports_the_development_period_only():

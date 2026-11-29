@@ -1,4 +1,4 @@
-"""Forward test of the frozen agent on the data after the snapshot (docs/13 §7).
+"""Forward test of the frozen agent on the data after the snapshot (docs/13 §8).
 
 Run the steps in order and commit after each one, so git shows the settings were fixed first:
 
@@ -48,7 +48,8 @@ def step_freeze_inputs(sync: bool) -> None:
 
 
 def step_run() -> None:
-    metrics, tests, curves = ft.run(ft.load_config(), ft.load_market_data())
+    record = ft.load_config()
+    metrics, tests, curves = ft.run(record, ft.load_market_data(record))
     ex.save(metrics, ft.METRICS_FILE.name)
     ex.save(tests, ft.TESTS_FILE.name)
     ex.save(curves, ft.CURVES_FILE.name)

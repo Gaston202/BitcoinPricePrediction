@@ -18,6 +18,7 @@ would spend API quota for a team that plays no part in the verdict.
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -53,7 +54,7 @@ CURVES_FILE = RESULTS_DIR / "forward_equity_curves.parquet"
 NEWS_SOURCE = "hn"
 NEWS_SCORER = "lexicon"  # the only news scorer a selected team uses (4h hybrid_lexicon)
 COMPARED_WITH = ("buy_and_hold", "sma200_filter")
-# docs/13 §6: the 1D result depends on filling at the decision candle's close, so every agent is also
+# docs/13 §7: the 1D result depends on filling at the decision candle's close, so every agent is also
 # re-priced one candle later; the verdict counts only results that hold under both.
 NEXT_CANDLE = 1
 NOT_TESTED = {
@@ -117,6 +118,9 @@ def check_frozen(record: dict) -> None:
 
 # --------------------------------------------------------------------------- 2. inputs
 def _after_snapshot(series_or_frame):
+    """Rows from FORWARD_START on. A missing live file loads as an empty series without a time index."""
+    if not isinstance(series_or_frame.index, pd.DatetimeIndex):
+        return series_or_frame.iloc[:0]
     return series_or_frame[series_or_frame.index >= FORWARD_START]
 
 
@@ -135,7 +139,8 @@ def freeze_inputs(last_news_day: pd.Timestamp) -> dict[str, int]:
     _after_snapshot(update.load_fear_greed()).to_frame("fear_greed").to_parquet(FEAR_GREED_FILE)
     news.download(f"{FORWARD_START:%Y-%m-%d}", f"{last_news_day:%Y-%m-%d}", NEWS_SOURCE)
     headlines = news.build_snapshot(NEWS_SOURCE, HEADLINES_FILE, start=FORWARD_START, end=last_news_day)
-    scores = score_all(headlines, LexiconScorer(), batch_days=len(headlines), path=SENTIMENT_FILE)
+    one_batch = max(1, len(headlines))  # the lexicon is local: no reason to split the days into requests
+    scores = score_all(headlines, LexiconScorer(), batch_days=one_batch, path=SENTIMENT_FILE)
     return {"candles": len(candles), "headlines": len(headlines), "news_days": len(scores)}
 
 
@@ -145,8 +150,11 @@ def _extend(frozen: pd.Series, path: Path, column: str) -> pd.Series:
     return joined[~joined.index.duplicated(keep="last")].sort_index()
 
 
-def load_market_data() -> MarketData:
-    """The evaluation's indicator tables over snapshot + forward data (warm-up comes from the snapshot)."""
+def load_market_data(record: dict) -> MarketData:
+    """The evaluation's indicator tables over snapshot + forward data (warm-up comes from the snapshot).
+
+    The intervals come from `record`, the same frozen config `run` checks.
+    """
     raw = update.combined_raw(update.load_snapshot(), pd.read_parquet(CANDLES_FILE))
     funding = _extend(external.load_funding(), FUNDING_FILE, "funding_rate")
     fear_greed = _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
@@ -156,7 +164,7 @@ def load_market_data() -> MarketData:
         # scores are not extended, so they stop at the snapshot (see NOT_TESTED).
         "llm": load_sentiment("llm"),
     }
-    intervals = tuple(load_config()["selection"]["team"])
+    intervals = tuple(record["selection"]["team"])
     return MarketData.from_inputs(frames_from_raw(raw), funding, fear_greed, news_scores, intervals)
 
 
@@ -182,7 +190,9 @@ def run(record: dict, data: MarketData) -> tuple[pd.DataFrame, pd.DataFrame, pd.
     check_frozen(record)
     metrics, tests, curves = [], [], []
     for interval, team in sorted(record["selection"]["team"].items()):
-        seg = segment(data, interval, FORWARD_START, None, team)  # quant (1h) trained before FORWARD_START
+        # On 1h the frozen procedure refits the quant model on the candles before FORWARD_START, as the
+        # test-window run refit it before the test window; no forward candle reaches the model.
+        seg = segment(data, interval, FORWARD_START, None, team)
         graph, sim = run_agent(seg, interval, team)
         agent = f"agent:{team}"
         metrics.append(_row(interval, seg, agent, "same candle", sim))
@@ -190,7 +200,8 @@ def run(record: dict, data: MarketData) -> tuple[pd.DataFrame, pd.DataFrame, pd.
         delayed = simulate_exposure(seg["close"], trade_targets(graph, seg.index), delay_bars=NEXT_CANDLE)
         metrics.append(_row(interval, seg, agent, "next candle", delayed))
 
-        returns = {agent: bar_returns(sim["equity"])}
+        executions = {"same candle": bar_returns(sim["equity"]), "next candle": bar_returns(delayed["equity"])}
+        returns = {}
         base_seg = segment(data, interval, FORWARD_START, None, "core")
         for name in STRATEGIES:
             base = run_baseline(name, base_seg, interval)
@@ -199,13 +210,14 @@ def run(record: dict, data: MarketData) -> tuple[pd.DataFrame, pd.DataFrame, pd.
             metrics.append(_row(interval, base_seg, name, "same candle", base))
             curves.append(_curve(base, interval, name))
             returns[name] = bar_returns(base["equity"])
-        for other in COMPARED_WITH:
+        for (execution, agent_returns), other in itertools.product(executions.items(), COMPARED_WITH):
             tests.append(
                 {
                     "interval": interval,
                     "agent": agent,
+                    "execution": execution,
                     "versus": other,
-                    **sharpe_difference_test(returns[agent], returns[other], interval),
+                    **sharpe_difference_test(agent_returns, returns[other], interval),
                 }
             )
     curves_df = pd.concat(curves).rename_axis("timestamp").reset_index()

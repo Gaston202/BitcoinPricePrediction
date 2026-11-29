@@ -67,5 +67,12 @@ def test_run_uses_only_the_forward_window(market, monkeypatch):
     agent = metrics[metrics["strategy"] == "agent:core"]
     assert sorted(agent["execution"]) == ["next candle", "next candle", "same candle", "same candle"]
     assert {"buy_and_hold", "sma200_filter"} <= set(metrics["strategy"])
-    assert len(tests) == len(ft.COMPARED_WITH) * len(SELECTION["team"])
+    # every agent is tested against every baseline under both fill timings
+    assert len(tests) == 2 * len(ft.COMPARED_WITH) * len(SELECTION["team"])
+    assert set(tests["execution"]) == {"same candle", "next candle"}
     assert tests["p_value"].between(0, 1).all()
+
+
+def test_a_missing_live_file_gives_an_empty_forward_table():
+    missing = pd.Series(dtype=float)  # what update.load_funding() returns when the file does not exist
+    assert ft._after_snapshot(missing).empty

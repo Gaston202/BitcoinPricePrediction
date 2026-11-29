@@ -30,14 +30,13 @@ from src.evaluation.agent_backtest import (
     TEAMS,
     WINDOWS,
     MarketData,
-    agent_config,
     available_teams,
     run_agent,
     trade_targets,
     window_table,
 )
 from src.evaluation.baselines import periods_per_year
-from src.evaluation.deflated_sharpe import deflated_sharpe
+from src.evaluation.deflated_sharpe import deflated_sharpe, probabilistic_sharpe
 from src.evaluation.portfolio import (
     STRATEGIES,
     bar_returns,
@@ -48,6 +47,7 @@ from src.evaluation.portfolio import (
 )
 
 RESULTS_DIR = config.PROJECT_ROOT / "reports" / "results" / "agent"
+TUNING_TEAM = "core"  # the preset grid is tuned with this team; the others are compared at its preset
 SELECTION_FILE = RESULTS_DIR / "selection.json"
 DEV = "development"
 
@@ -63,7 +63,7 @@ def _segment(data: MarketData, interval: str, window: str, team: str) -> pd.Data
 
 
 # --------------------------------------------------------------------------- 1. presets
-def tune_presets(data: MarketData, intervals=INTERVALS, team: str = "core") -> pd.DataFrame:
+def tune_presets(data: MarketData, intervals=INTERVALS, team: str = TUNING_TEAM) -> pd.DataFrame:
     """Sharpe of every grid point on the development period, per interval."""
     rows = []
     for iv in intervals:
@@ -280,15 +280,17 @@ def sensitivity(data: MarketData, chosen: dict, intervals=INTERVALS, windows=(DE
 def trial_sharpes(preset_grid: pd.DataFrame, team_table: pd.DataFrame, intervals) -> np.ndarray:
     """Per-candle Sharpe of every configuration tried on the development period for these intervals.
 
-    The trials are the preset grid (tuned with the core team) and the team comparison; the saved Sharpes
+    The trials are the preset grid (tuned with TUNING_TEAM) and the other teams at the chosen preset; the
+    TUNING_TEAM row of the team table is one of the grid points, so it is not counted twice. The saved Sharpes
     are annualized, the DSR formulas need them per candle.
     """
+    other_teams = team_table[team_table["team"] != TUNING_TEAM]
     parts = []
     for iv in intervals:
         annual = pd.concat(
             [
                 preset_grid.loc[preset_grid["interval"] == iv, "sharpe"],
-                team_table.loc[team_table["interval"] == iv, "sharpe"],
+                other_teams.loc[other_teams["interval"] == iv, "sharpe"],
             ]
         )
         parts.append(annual.to_numpy() / np.sqrt(periods_per_year(iv)))
@@ -303,30 +305,27 @@ def deflated_sharpe_table(
     intervals=INTERVALS,
     windows=(DEV, "test"),
 ) -> pd.DataFrame:
-    """PSR and DSR of the selected team per interval and window, for two ways of counting the trials.
+    """PSR of the selected team per interval and window, and its DSR on the development period.
 
-    "this interval" counts the 52 configurations compared for that candle size. "all intervals" counts the
+    The selection happened on the development period, so only its Sharpe is the maximum of many trials and
+    needs deflating; on the test window the configuration is fixed and the PSR is the right statistic.
+    "this interval" counts the configurations compared for that candle size. "all intervals" counts the
     trials of every candle size (as if the candle size had been picked after seeing every result) but keeps
     this interval's spread: per-candle Sharpes of different candle sizes are on different scales.
     """
+    n_all = len(trial_sharpes(preset_grid, team_table, intervals))
     rows = []
     for iv, win in itertools.product(intervals, windows):
         team = chosen[iv]
         _, sim = run_agent(_segment(data, iv, win, team), iv, team)
         returns = bar_returns(sim["equity"]).to_numpy()
+        base = {"interval": iv, "window": win, "team": team, "sharpe": performance(sim, iv)["sharpe"]}
+        if win != DEV:
+            rows.append({**base, "trials_counted": "none (out of sample)", "psr": probabilistic_sharpe(returns)})
+            continue
         own = trial_sharpes(preset_grid, team_table, (iv,))
-        counts = {"this interval": len(own), "all intervals": len(trial_sharpes(preset_grid, team_table, intervals))}
-        for counted, n_trials in counts.items():
-            rows.append(
-                {
-                    "interval": iv,
-                    "window": win,
-                    "team": team,
-                    "trials_counted": counted,
-                    "sharpe": performance(sim, iv)["sharpe"],
-                    **deflated_sharpe(returns, own, n_trials),
-                }
-            )
+        for counted, n_trials in {"this interval": len(own), "all intervals": n_all}.items():
+            rows.append({**base, "trials_counted": counted, **deflated_sharpe(returns, own, n_trials)})
     return pd.DataFrame(rows)
 
 
@@ -335,13 +334,18 @@ def deflated_sharpe_table(
 BACKBONE_FLOORS = (0.0, 0.5)
 
 
-def backbone_target(trend_on: pd.Series, agent_target: pd.Series, floor: float) -> pd.Series:
-    """Target BTC share: none below the SMA200, else at least `floor`, topped up by the agent's own target."""
-    return trend_on * (floor + (1 - floor) * agent_target)
+def backbone_target(trend_on: pd.Series, agent_level: pd.Series, floor: float) -> pd.Series:
+    """Target BTC share on the candles where it changes; NaN elsewhere (keep the position, let it drift).
+
+    Below the SMA200: none. Above it: at least `floor`, topped up by the agent's own level. Emitting only
+    the changes means the backbone trades when the agent or the trend filter does, never to undo price drift.
+    """
+    level = trend_on * (floor + (1 - floor) * agent_level)
+    return level.where(level.diff().ne(0))
 
 
 def trend_backbone(data: MarketData, chosen: dict, intervals=INTERVALS) -> pd.DataFrame:
-    """docs/13 §8 #1: SMA200 filter as the backbone, the selected agent sizes the position inside an uptrend.
+    """docs/13 §9 / §11 #1: SMA200 filter as the backbone, the selected agent sizes the position inside an uptrend.
 
     Development period ONLY, by construction: this is an exploratory idea for future work. It never changes
     the selected configuration, the verdict or the forward test, and its variants are not tested elsewhere.
@@ -352,13 +356,12 @@ def trend_backbone(data: MarketData, chosen: dict, intervals=INTERVALS) -> pd.Da
         team = chosen[iv]
         seg = _segment(data, iv, DEV, team)
         graph, agent_sim = run_agent(seg, iv, team)
-        agent_target = trade_targets(graph, seg.index).ffill().fillna(0.0)
+        agent_level = trade_targets(graph, seg.index).ffill().fillna(0.0)
         trend_on = trend_rule(seg, iv).fillna(0.0)
-        band = agent_config(iv, team)["min_rebalance"]
         variants = {"agent alone": agent_sim, "sma200 filter alone": run_baseline("sma200_filter", seg, iv)}
         for floor in BACKBONE_FLOORS:
-            target = backbone_target(trend_on, agent_target, floor)
-            variants[f"backbone, floor {floor:.0%}"] = simulate_exposure(seg["close"], target, band=band)
+            target = backbone_target(trend_on, agent_level, floor)
+            variants[f"backbone, floor {floor:.0%}"] = simulate_exposure(seg["close"], target)
         for name, sim in variants.items():
             rows.append(
                 {

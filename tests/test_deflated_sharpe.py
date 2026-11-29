@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from src.evaluation import deflated_sharpe as ds
-from src.evaluation.agent_experiments import trial_sharpes
+from src.evaluation.agent_experiments import TUNING_TEAM, trial_sharpes
 from src.evaluation.baselines import periods_per_year
 
 
@@ -55,9 +55,12 @@ def test_dsr_is_below_psr_when_many_configurations_were_tried():
     assert result["dsr"] < result["psr"]
 
 
-def test_trial_sharpes_are_converted_to_per_candle_and_counted_per_interval():
+def test_trial_sharpes_are_converted_to_per_candle_and_counted_once():
     grid = pd.DataFrame({"interval": ["4h"] * 3 + ["1D"] * 2, "sharpe": [1.0, 2.0, 3.0, 0.5, 1.5]})
-    teams = pd.DataFrame({"interval": ["4h", "1D"], "sharpe": [4.0, 2.5]})
+    # The tuning team's row repeats a grid point (same team, chosen preset): it must not count twice.
+    teams = pd.DataFrame(
+        {"interval": ["4h", "4h", "1D", "1D"], "team": [TUNING_TEAM, "other", TUNING_TEAM, "other"]}
+    ).assign(sharpe=[3.0, 4.0, 1.5, 2.5])
     four_hour = trial_sharpes(grid, teams, ("4h",))
     assert four_hour == pytest.approx(np.array([1.0, 2.0, 3.0, 4.0]) / np.sqrt(periods_per_year("4h")))
     assert len(trial_sharpes(grid, teams, ("4h", "1D"))) == 7
