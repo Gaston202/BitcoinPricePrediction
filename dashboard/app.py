@@ -63,14 +63,13 @@ def _clean(obj: Any) -> Any:
 
 
 def ok(payload: Any) -> JSONResponse:
+    """A JSON response with NaN/inf as null and timestamps as ISO strings."""
     return JSONResponse(_clean(payload))
 
 
 # ---------------------------------------------------------------- overview (rebuilt when data changes)
 _overview: dict[str, Any] = {"status": "loading"}
 _overview_lock = threading.Lock()
-
-
 _data_ready = threading.Event()  # set once the startup seeding is done: sessions read the files it writes
 DATA_READY_TIMEOUT = 60.0  # seconds a session start waits for the startup seeding
 
@@ -128,6 +127,8 @@ updater.on_new_data(lambda _status: _rebuild_overview())
 MAX_SESSIONS = max(1, int(os.getenv("BTC_MAX_SESSIONS", "3")))
 SHARED_VISITOR = "shared"  # requests without a visitor id (scripts, curl, the tests) share one session
 VISITOR_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+MAX_CASH = 1e9  # a starting wallet above this is a typo, not a test
+STATUS_ONLY = 10**9  # a `since` past every record: the snapshot carries the status and summary, no records
 
 
 class Sessions:
@@ -174,7 +175,7 @@ class Sessions:
 _sessions = Sessions(MAX_SESSIONS)
 
 
-def visitor_id(x_visitor: str | None = Header(default=None)) -> str:
+def visitor_id(x_visitor: str | None) -> str:
     """The page sends a random id per browser tab; anything else falls back to the shared session."""
     return x_visitor if x_visitor and VISITOR_ID.fullmatch(x_visitor) else SHARED_VISITOR
 
@@ -256,7 +257,7 @@ class StartRequest(BaseModel):
     interval: Literal["1m", "5m", "15m", "1h", "4h", "1D"] = "4h"
     period: Literal["new", "30d", "90d", "180d", "365d", "test"] = "90d"
     speed: float = Field(20.0, gt=0, le=MAX_SPEED)
-    initial_cash: float = Field(1000.0, gt=0, le=1e9)
+    initial_cash: float = Field(1000.0, gt=0, le=MAX_CASH)
     risk_profile: Literal["aggressive", "neutral", "conservative"] = "neutral"
     # None = the team selected for this candle size (what the page ticks by default)
     analysts: list[Literal["trend", "momentum", "volatility", "volume", "sentiment", "quant", "news"]] | None = Field(
@@ -320,7 +321,7 @@ def stop_session(x_visitor: str | None = Header(default=None)) -> JSONResponse:
     if (session := _sessions.get(visitor_id(x_visitor))) is None:
         raise HTTPException(404, "no session")
     session.stop()
-    return ok(session.snapshot(since=10**9))
+    return ok(session.snapshot(since=STATUS_ONLY))
 
 
 @app.get("/api/session/state")
