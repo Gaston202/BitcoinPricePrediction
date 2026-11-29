@@ -1,6 +1,6 @@
 # Single LLM Agent: one model decides, with on-chain, sentiment, news and the ML models
 
-Notebook: `notebooks/08_agent_evaluation.ipynb` §3–10. Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
+Notebook: `notebooks/08_agent_evaluation.ipynb` §3–9. Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
 `src/data/onchain.py` (free on-chain data). Run: `scripts/run_llm_agent.py`. Tests: `tests/test_llm_agent.py`.
 Results: `reports/results/llm_agent/`. Every LLM answer is cached in `data/external/llm_agent_responses*.jsonl`,
 so the evaluation can be rerun without calling any model.

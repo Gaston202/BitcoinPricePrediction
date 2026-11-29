@@ -147,7 +147,7 @@ them on every push (`.github/workflows/tests.yml`). On macOS/Linux, `make test` 
 | 05 | `05_modeling.ipynb` | Walk-forward protocol, targets, 9 models, calibration |
 | 06 | `06_evaluation.ipynb` | Baselines, success criteria, calibration, stability |
 | 07 | `07_modeling_iteration.ipynb` | Four iterations and the final model |
-| 08 | `08_agent_evaluation.ipynb` | The final pick, the single LLM agent: design, leakage check, results, where the return came from, robustness, what it decides on, final scoreboard |
+| 08 | `08_agent_evaluation.ipynb` | The final pick, the single LLM agent: design, results, where the return came from, robustness, what it decides on, final scoreboard |
 
 Notebook 08 reads `reports/results/agent/`, produced by step 10b.
 
