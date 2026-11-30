@@ -22,13 +22,14 @@ from src import config
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 
-pytestmark = [
-    pytest.mark.browser,
-    pytest.mark.skipif(not any(config.RAW_DIR.glob("*.parquet")), reason="no raw snapshot"),
-]
-
 ROOT = Path(__file__).resolve().parents[1]
 READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every candle size
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.timeout(READY_TIMEOUT + 60),  # the first test also waits for the server's first overview
+    pytest.mark.skipif(not any(config.RAW_DIR.glob("*.parquet")), reason="no raw snapshot"),
+]
 
 
 def _free_port() -> int:

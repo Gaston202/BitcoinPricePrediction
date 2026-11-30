@@ -22,6 +22,7 @@ jinja2>=3.1          # needed by DataFrame.style in the notebooks
 
 # Testing
 pytest==9.1.1
+pytest-timeout==2.4.0   # a hung test fails after 120 s instead of blocking CI
 httpx>=0.27          # FastAPI TestClient
 playwright==1.65.2   # tests/test_browser.py (also needs: python -m playwright install chromium)
 
