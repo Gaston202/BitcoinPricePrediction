@@ -480,3 +480,9 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
   .p-step { scroll-margin-top: calc(var(--header-h) * 2 + var(--s2)); }
   .p-nums { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 }
+.p-fd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.p-fd h3 { font-size: var(--fs-body); font-weight: 600; margin-bottom: var(--s1); }
+.p-fd ul { margin: 0; padding-left: var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.p-fd li { font-size: var(--fs-sm); color: var(--ink-2); line-height: var(--lh); }
+.p-fd > div:last-child h3::before { content: "→ "; color: var(--accent-ink); }
+@media (max-width: 900px) { .p-fd { grid-template-columns: minmax(0, 1fr); } }
