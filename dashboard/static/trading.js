@@ -92,15 +92,23 @@ function syncPriceLegend() {
 const idle = () => T.next === 0 && !T.polling && !T.records.length;
 
 /* Before Start: the stored price the chosen session would start from, as the grey line, and the latest price. */
+let previewSeq = 0;  // only the newest preview request may draw: an older one can answer last
+const PREVIEW_RETRY_MS = 3000;  // a fresh server may still be seeding its data (503)
+
 async function loadPreview() {
+  const seq = ++previewSeq;
   const mode = selectedMode(), interval = $("#interval").value, period = $("#period").value;
   let h;
   try {
     h = await getJSON(`/api/market/history?mode=${mode}&interval=${encodeURIComponent(interval)}&period=${encodeURIComponent(period)}`);
   } catch (e) {
-    $("#liveEmpty").textContent = "Couldn't load the stored price: " + e.message + ". Press Start to watch the agent trade.";
+    if (seq !== previewSeq) return;
+    $("#liveEmpty").textContent = "Couldn't load the stored price (" + e.message + "): retrying. Press Start to watch the agent trade.";
+    setTimeout(() => { if (seq === previewSeq && idle()) loadPreview(); }, PREVIEW_RETRY_MS);
     return;
   }
+  if (seq !== previewSeq) return;
+  $("#liveEmpty").textContent = "Press Start to watch the agent trade";
   T.latestPrice = h.last_price;
   if (!idle()) return;  // a session started meanwhile: its chart wins
   Object.assign(T, { mode, interval: h.interval });
@@ -223,9 +231,9 @@ function stat(label, value) { return `<div class="stat"><span class="label">${la
 const NOT_YET = `<span class="muted" title="Starts with the session">—</span>`;
 
 /* Before a session: the starting wallet and today's price are known; the rest has not happened yet. */
-function renderIdleStats() {
+function renderIdleStats(wallet = parseFloat($("#cash").value)) {
   $("#tradeStats").innerHTML = [
-    stat("Wallet", fmt.usd(parseFloat($("#cash").value) || 1000, 2)),
+    stat("Wallet", wallet > 0 ? fmt.usd(wallet, 2) : NOT_YET),
     stat("vs. buy-and-hold", NOT_YET),
     stat("BTC share", NOT_YET),
     stat("Bitcoin price", T.latestPrice == null ? NOT_YET : fmt.usd(T.latestPrice)),
@@ -236,7 +244,7 @@ function renderIdleStats() {
 
 function renderStats(s) {
   if (!s) return;
-  if (!T.records.length && !s.n_trades) { renderIdleStats(); return; }  // a session still preparing its candles
+  if (!T.records.length && !s.n_trades) { renderIdleStats(s.equity); return; }  // still preparing: its own wallet
   const vsHold = s.vs_bh_pct ? mark(s.vs_bh_pct > 0, fmt.pct(s.vs_bh_pct, 2)) : fmt.pct(0, 2, false);
   $("#tradeStats").innerHTML = [
     stat("Wallet", fmt.usd(s.equity, 2)),

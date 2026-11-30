@@ -6,13 +6,17 @@ float32, for 1h and 4h bars. The full prediction files (about 20 MB) stay local.
     python scripts/slim_price_predictions.py
 """
 
+import sys
 from pathlib import Path
 
 import pandas as pd
 
-from src.atomic import atomic_path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # run as a file: make src importable, like the other scripts
 
-RES = Path(__file__).resolve().parents[1] / "reports" / "results" / "price_targets"
+from src.atomic import atomic_path  # noqa: E402
+
+RES = ROOT / "reports" / "results" / "price_targets"
 
 parts = []
 for h in ("1h", "4h"):

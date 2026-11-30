@@ -364,6 +364,11 @@ def test_market_history_gives_the_replay_period_and_the_latest_price():
     live = client.get("/api/market/history", params={"mode": "live", "interval": "5m"}).json()
     assert live["interval"] == "1h" and live["prices"]
     assert client.get("/api/market/history", params={"period": "2y"}).status_code == 400
+    # A long period is thinned, and still ends on the newest stored close.
+    long = client.get("/api/market/history", params={"interval": "1h", "period": "test"}).json()
+    newest = update.load_latest("1h")["close"].dropna()
+    assert len(long["prices"]) <= dash.PREVIEW_POINTS + 1
+    assert pd.Timestamp(long["prices"][-1]["timestamp"]) == newest.index.max()
 
 
 def test_live_sessions_are_refused_where_sync_is_disabled(monkeypatch):
@@ -376,3 +381,15 @@ def test_live_sessions_are_refused_where_sync_is_disabled(monkeypatch):
     assert client.get("/api/agents/config").json()["live_allowed"] is False
     r = client.post("/api/session/start", json={"mode": "live", "interval": "5m"})
     assert r.status_code == 403 and "Replay" in r.json()["detail"]
+
+
+def test_with_sync_off_another_process_failed_sync_is_not_reported(monkeypatch):
+    from dashboard import app as dash
+    from src.data import update
+
+    before = (dash.STARTED_AT - pd.Timedelta("1h")).isoformat()
+    after = (dash.STARTED_AT + pd.Timedelta("1s")).isoformat()
+    old = update.SyncStatus(ok=False, error="certifi missing", last_attempt=before)
+    assert dash._own_failures_only(old).ok is True  # an old server's failure: not this server's error
+    mine = update.SyncStatus(ok=False, error="Binance unreachable", last_attempt=after)
+    assert dash._own_failures_only(mine).error == "Binance unreachable"  # its own "Sync now" failed

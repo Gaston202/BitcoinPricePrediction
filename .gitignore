@@ -51,3 +51,6 @@ dist/
 .claude/
 CLAUDE.md
 CLAUDE.local.md
+
+# Temporary files of src.atomic.atomic_path left by a killed writer
+.*.tmp

@@ -6,6 +6,7 @@ Run from the project root:
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import os
@@ -48,6 +49,7 @@ SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
 # A public demo (the Docker image) is read-only: no visitor can start a Binance download that changes the
 # data every other visitor sees.
 SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
+STARTED_AT = pd.Timestamp.now(tz="UTC")  # failures of sync attempts made before this are not this server's
 LIVE_OFF = "Live mode runs locally; this demo uses Replay"  # the read-only demo has no Live sessions either
 PREVIEW_POINTS = 1500  # price points sent for the chart before Start: smooth at any width, small to send
 LIVE_PREVIEW = pd.Timedelta(days=7)  # stored history shown before a Live session
@@ -270,7 +272,7 @@ def refresh_overview() -> JSONResponse:
 # ---------------------------------------------------------------- data sync
 @app.get("/api/data/status")
 def data_status() -> JSONResponse:
-    st = updater.status if SYNC_ENABLED else update.read_status()
+    st = updater.status if SYNC_ENABLED else _own_failures_only(update.read_status())
     return ok(
         {
             **st.__dict__,
@@ -282,6 +284,15 @@ def data_status() -> JSONResponse:
             "code_changed": code_fingerprint() != STARTUP_CODE,
         }
     )
+
+
+def _own_failures_only(st: update.SyncStatus) -> update.SyncStatus:
+    """With auto-sync off, data/live/status.json may hold another process's failed sync (a second server, an old
+    one still running): this server reports a failure only for an attempt it made itself, i.e. a "Sync now"."""
+    attempted = pd.Timestamp(st.last_attempt) if st.last_attempt else None
+    if st.ok or (attempted is not None and attempted >= STARTED_AT):
+        return st
+    return dataclasses.replace(st, ok=True, error=None)
 
 
 @app.post("/api/data/sync")
@@ -405,6 +416,8 @@ def market_history(
     """
     if mode == "replay" and interval not in REPLAY_INTERVALS:
         raise HTTPException(400, f"replay interval must be one of {list(REPLAY_INTERVALS)}")
+    if not _data_ready.wait(DATA_READY_TIMEOUT):  # a fresh disk is still being seeded: its files are incomplete
+        raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
     stored = interval if mode == "replay" else "1h"
     close = update.load_latest(stored)["close"].dropna()
     try:
@@ -414,7 +427,8 @@ def market_history(
     if mode == "replay" and period == "new" and (close.index >= start).sum() < 2:  # as the replay itself falls back
         start = close.index.max() - pd.Timedelta(days=NO_NEW_DATA_DAYS)
     close = close.loc[close.index >= start]
-    close = close.iloc[:: max(1, -(-len(close) // PREVIEW_POINTS))]
+    step = max(1, -(-len(close) // PREVIEW_POINTS))
+    close = close.iloc[sorted({*range(0, len(close), step), len(close) - 1})]  # thinned, always ending on the newest
     last, last_price = _latest_close()
     return ok(
         {

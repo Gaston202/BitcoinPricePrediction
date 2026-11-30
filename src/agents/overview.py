@@ -274,6 +274,6 @@ def build_overview() -> dict[str, Any]:
         "now": now_summary(now_state, teams["4h"], graph.smoothed) if now_state else None,
         "now_missing": None
         if now_state
-        else f"no 4-hour candles in {update.latest_path('4h').relative_to(config.PROJECT_ROOT)}",
+        else f"no 4-hour candles with indicators in {update.latest_path('4h').relative_to(config.PROJECT_ROOT)}",
         "agent_now": now_state,
     }
