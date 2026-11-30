@@ -90,7 +90,6 @@ def test_dashboard_api_smoke():
         assert set(ov["news"]) == {t["news_scorer"] for t in ov["teams"].values() if t["news_scorer"]}
         assert {row["team"] for row in ov["backtests"]} == {ov["teams"][iv]["team"] for iv in ov["teams"]}
         assert client.get("/api/agents/config").json()["news"]["4h"]["scorer"] == "lexicon"  # the 4h team's scorer
-        assert client.get(f"/figures/{ov['figures'][0]['file']}").status_code == 200
         assert "last_candle" in client.get("/api/data/status").json()
 
         r = client.post(

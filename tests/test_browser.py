@@ -1,4 +1,4 @@
-"""The dashboard in a real browser (headless Chromium): every tab renders, with no console errors.
+"""The dashboard in a real browser (headless Chromium): both tabs render, with no console errors.
 
 The API tests check the data; these check that the page turns it into content. A page that throws while
 rendering can still receive every API answer with a 200, so only a browser catches it.
@@ -115,15 +115,12 @@ def test_every_tab_renders_with_no_console_errors(page, server):
     # The analyst chips are styled labels over hidden checkboxes: the selected team's ones come ticked.
     page.wait_for_selector('#tab-trading.active input[type="checkbox"]:checked', state="attached")
 
-    page.click("#tabbtn-figures")
-    page.wait_for_selector("#tab-figures.active #gallery img")
-    assert page.locator("#gallery img").count() > 10
     assert page.errors == []
 
 
 def test_a_section_that_cannot_render_says_so_and_the_rest_still_renders(page, server):
     # An overview without the verdict's headline (e.g. an older server): the verdict says it failed, with a retry;
-    # the price, the agent's view and the figures still render.
+    # the price and the agent's view still render.
     def without_headline(route):
         data = route.fetch().json()
         del data["evaluation"]["headline"]
@@ -171,3 +168,11 @@ def test_a_server_side_results_error_is_shown_in_the_section(page, server):
     assert "metrics.csv unreadable" in page.inner_text("#overviewBody")
     with page.expect_request("**/api/overview/refresh"):  # retry is wired up wherever the message appears
         page.click("#overviewBody [data-retry] >> nth=0")
+
+
+def test_an_old_figures_link_opens_the_overview(page, server):
+    page.goto(f"{server}/#figures", wait_until="networkidle")
+    page.wait_for_selector("#overviewBody:not([hidden])", timeout=60_000)
+    assert page.locator(".tab").count() == 2
+    assert page.get_attribute("#tabbtn-overview", "aria-selected") == "true"
+    assert page.locator("#tab-overview.active").count() == 1 and not page.url.endswith("#figures")

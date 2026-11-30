@@ -104,7 +104,7 @@ Your browser opens at **http://127.0.0.1:8000** (stop the server with `Ctrl+C`).
 | Offline (no background sync) | `python -m dashboard --no-sync` |
 | Reachable from your network | `python -m dashboard --host 0.0.0.0` |
 | Projector / presentation | open `http://127.0.0.1:8000/?size=large` (or press **Projector**); add `&theme=light` for a bright room |
-| Open a tab directly | `http://127.0.0.1:8000/#trading`, `#figures` |
+| Open a tab directly | `http://127.0.0.1:8000/#trading` (`#overview` is the default) |
 
 If Binance is unreachable the dashboard keeps running on the stored data: the header says so, and **Replay** works
 offline. Only **Live** mode needs the network.
@@ -130,8 +130,6 @@ In the dashboard:
    the decisions, newest first: open one to see its **full pipeline** (analysts → bull/bear debate → trader →
    risk team → portfolio manager). By default the list shows trades and rating changes; **Every candle** shows
    all. Below: the bull/bear balance, the wallet chart, and under Details the BTC share and the analysts' hit rates.
-4. **Report figures** - the four key figures of the slides, then every figure the notebooks export, by phase,
-   with a one-line caption. Click one to enlarge it.
 
 Models for the quant analyst are trained on first use (a few seconds) and cached in `models/`.
 This is **paper trading only** - no real money, no real orders.
@@ -292,8 +290,8 @@ Do this only after you agree to make the dashboard public.
    plan in Frankfurt.
 6. Click **Apply** (or **Deploy Blueprint**). The first build takes 2–3 minutes; follow it under **Events** and
    **Logs**.
-7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check the three tabs: the Overview
-   verdict, a 4-hour Replay on **Agent trading**, and **Report figures**.
+7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check both tabs: the Overview
+   verdict and a 4-hour Replay on **Agent trading**.
 8. To deploy a later commit: the service → **Manual Deploy** → **Deploy latest commit**.
 
 Environment variables (all optional: the Blueprint sets the first two, and nothing is secret):

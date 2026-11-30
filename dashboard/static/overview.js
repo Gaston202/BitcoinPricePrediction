@@ -46,7 +46,6 @@ async function loadOverview() {
   $("#overviewError").hidden = true;
   $("#overviewBody").hidden = false;
   renderOverview(d);
-  renderSection("the report figures", "#gallery", () => renderFigures(d.figures || []));
   renderSection("the data freshness", "#freshList", () => renderFreshness(d));
 }
 

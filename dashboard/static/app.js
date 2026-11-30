@@ -1,13 +1,14 @@
 /* The page shell: tabs, theme and projector toggles, the header's data-status pill, then boot.
-   Each tab's own code lives in overview.js, trading.js and figures.js. */
+   Each tab's own code lives in overview.js and trading.js. */
 "use strict";
 
 /* ------------------------------------------------------------------ tabs */
 function showTab(name) {
   const btn = $(`.tab[data-tab="${CSS.escape(name)}"]`);
-  if (!btn) return;
+  if (!btn) return false;
   $$(".tab").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
   $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
+  return true;
 }
 
 function initTabs() {
@@ -15,7 +16,8 @@ function initTabs() {
     showTab(btn.dataset.tab);
     history.replaceState(null, "", location.search + "#" + btn.dataset.tab);  // a link or a refresh reopens the same tab
   }));
-  if (location.hash) showTab(location.hash.slice(1));
+  // An unknown hash (an old #figures link) keeps the Overview and drops the hash, never a blank page.
+  if (location.hash && !showTab(location.hash.slice(1))) history.replaceState(null, "", location.pathname + location.search);
 }
 
 /* ------------------------------------------------------------------ theme and projector */
@@ -127,7 +129,6 @@ applyChartDefaults();
 initTabs();
 initToggles();
 initDataPill();
-initFigures();
 initTrading();
 $("#overviewRetry").addEventListener("click", retryOverview);
 document.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) retryOverview(); });

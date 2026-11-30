@@ -220,8 +220,6 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="BTC Multi-Agent Trader", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-if config.FIGURES_DIR.exists():
-    app.mount("/figures", StaticFiles(directory=config.FIGURES_DIR), name="figures")
 
 
 @app.get("/")

@@ -208,12 +208,3 @@ def test_freshness_ages_after_the_overview_was_built():
     later = current_freshness(built, pd.Timestamp("2026-11-30 06:00", tz="UTC"))
     assert [i["state"] for i in soon] == ["ok", "ok"]
     assert [i["state"] for i in later] == ["stale", "ok"]  # prices: 13 h old; the daily index: 30 h
-
-
-def test_figures_have_plain_sections_and_the_key_figures_flagged():
-    from src.agents.overview import KEY_FIGURES, figures
-
-    figs = figures()
-    assert [f["file"][:-4] for f in figs[: len(KEY_FIGURES)]] == list(KEY_FIGURES)
-    assert not any(f["key"] for f in figs[len(KEY_FIGURES) :])
-    assert all(f["caption"].endswith(".") and f["section"] != "Other" for f in figs)
