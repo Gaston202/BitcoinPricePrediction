@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.atomic import atomic_path  # noqa: E402
 from src.llm_agent import agent as ag  # noqa: E402
 from src.llm_agent.brief import PROMPT_VERSION  # noqa: E402
+from src.llm_agent.evidence import forward_inputs  # noqa: E402
 from src.llm_agent.inputs import AgentInputs  # noqa: E402
 from src.llm_agent.llm import CachedLLM  # noqa: E402
 
@@ -44,13 +45,16 @@ def main() -> None:
     p.add_argument("step", choices=["probe", "run", "evaluate"])
     p.add_argument("--interval", choices=["1h", "4h", "1D"], default="1D")
     p.add_argument(
-        "--window", choices=["development", "dev_2025h1", "dev_2025mj", "2022_bear", "test"], default="development"
+        "--window",
+        choices=["development", "dev_2025h1", "dev_2025mj", "2022_bear", "test", "forward"],
+        default="development",
     )
     p.add_argument("--max-calls", type=int, default=None, help="stop after this many new (uncached) LLM calls")
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
     t0 = time.time()
-    ai = AgentInputs()
+    # The forward window needs the frozen post-snapshot data (src/llm_agent/evidence.py); the rest, the snapshot.
+    ai = forward_inputs() if a.window == "forward" else AgentInputs()
     if a.step == "probe":
         llm = CachedLLM()
         pr = ag.probe(ai, llm)
@@ -78,6 +82,8 @@ def main() -> None:
         found = {}
         for path in sorted(ag.RESULTS_DIR.glob(f"decisions_{tag()}_*.csv")):
             _, _, iv, win = path.stem.split("_", 3)
+            if win == "forward":
+                continue  # evaluated on the forward data by scripts/llm_final_pick_evidence.py
             d = pd.read_csv(path, index_col="timestamp", parse_dates=["timestamp"])
             found[(iv, win)] = d
         metrics, tests = ag.evaluate(ai, found)

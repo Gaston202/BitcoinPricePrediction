@@ -51,6 +51,9 @@ rule:
 llm:
 	LLM_AGENT_PROMPT=v1 OPENROUTER_MODEL=studio/unsloth/Inkling-2-Mini-GGUF $(PY) scripts/run_llm_agent.py evaluate
 	LLM_AGENT_PROMPT=v1 OPENROUTER_MODEL=anthropic/claude-haiku-5.5 $(PY) scripts/run_llm_agent.py evaluate
+	$(PY) scripts/llm_final_pick_evidence.py dsr
+	$(PY) scripts/llm_final_pick_evidence.py control
+	$(PY) scripts/llm_final_pick_evidence.py forward
 
 agent:
 	$(PY) scripts/run_agent_evaluation.py all
