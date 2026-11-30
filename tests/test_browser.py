@@ -217,3 +217,36 @@ def test_a_server_running_older_code_says_so_instead_of_an_empty_agent_card(page
     _open_overview(page, server)
     assert "restart it" in page.inner_text("#nowWhy")
     assert "Couldn't load the verdict" in page.inner_text("#overviewBody")
+
+
+def test_the_trading_tab_shows_real_prices_before_start_and_trades_after(page, server):
+    page.goto(f"{server}/#trading", wait_until="networkidle")
+    # Idle: the stored price as context, a real dollar axis, today's price, the starting wallet, Live disabled.
+    page.wait_for_function(
+        "() => (Chart.getChart(document.getElementById('liveChart'))?.data.datasets[4].data.length || 0) > 100"
+    )
+    ticks = page.evaluate(
+        "() => Chart.getChart(document.getElementById('liveChart')).scales.y.ticks.map((t) => t.value)"
+    )
+    assert min(ticks) > 1000 and len(set(ticks)) > 2  # dollars, not the empty chart's "$0, $1, $1"
+    stats = page.inner_text("#tradeStats")
+    assert "$1,000.00" in stats
+    price = page.locator(".stat", has_text="Bitcoin price").locator(".value").inner_text()
+    assert price.startswith("$") and price not in ("–", "—")
+    visible = page.eval_on_selector_all(
+        "#priceLegend span", "els => els.filter((e) => !e.hidden).map((e) => e.textContent)"
+    )
+    assert visible == ["Before the session"]
+    assert page.is_disabled("#modeLive") and "runs locally" in page.get_attribute('label[for="modeLive"]', "title")
+    assert page.is_disabled("#stopBtn")
+
+    # Start: candles arrive and the stats come alive.
+    page.select_option("#period", "30d")
+    page.evaluate("() => { document.getElementById('speed').value = 200; }")
+    page.click("#startBtn")
+    page.wait_for_function(
+        "() => Chart.getChart(document.getElementById('liveChart')).data.datasets[0].data.length > 0"
+    )
+    page.wait_for_function("() => !document.getElementById('tradeStats').innerText.includes('—')")
+    assert not page.is_disabled("#stopBtn") or page.inner_text("#statusPill") == "finished"
+    assert page.errors == []

@@ -2,7 +2,9 @@
    Records stream from /api/session/state; a decision's full pipeline is fetched when it is opened. */
 "use strict";
 
-const T = { records: [], history: [], next: 0, polling: null, mode: "replay", interval: "4h", lastRating: null };
+const T = { records: [], history: [], next: 0, polling: null, mode: "replay", interval: "4h", lastRating: null,
+  latestPrice: null, liveAllowed: true };
+const PRICE_SERIES = ["price", "stop", "buy", "sell", "before"];  // liveChart's datasets, in order: the legend's data-series
 const MAX_TIMELINE = 500;
 const withTime = () => T.mode === "live" || T.interval !== "1D";
 const INTERVALS = {
@@ -74,6 +76,37 @@ function setHistory(h) {
   if (!charts.liveChart) return;
   charts.liveChart.data.datasets[4].data = T.history.map((p) => ({ x: p.timestamp, y: p.price }));
   charts.liveChart.update("none");
+  syncPriceLegend();
+}
+
+/* The price chart's legend lists only what the chart draws (no "Stop-loss" or "▲ Buy" before any). */
+function syncPriceLegend() {
+  const sets = charts.liveChart.data.datasets;
+  PRICE_SERIES.forEach((name, i) => {
+    const el = $(`#priceLegend [data-series="${name}"]`);
+    if (el) el.hidden = !sets[i].data.some((p) => p.y !== null && p.y !== undefined);
+  });
+}
+
+/* No session on screen yet: no records, nothing polling. */
+const idle = () => T.next === 0 && !T.polling && !T.records.length;
+
+/* Before Start: the stored price the chosen session would start from, as the grey line, and the latest price. */
+async function loadPreview() {
+  const mode = selectedMode(), interval = $("#interval").value, period = $("#period").value;
+  let h;
+  try {
+    h = await getJSON(`/api/market/history?mode=${mode}&interval=${encodeURIComponent(interval)}&period=${encodeURIComponent(period)}`);
+  } catch (e) {
+    $("#liveEmpty").textContent = "Couldn't load the stored price: " + e.message + ". Press Start to watch the agent trade.";
+    return;
+  }
+  T.latestPrice = h.last_price;
+  if (!idle()) return;  // a session started meanwhile: its chart wins
+  Object.assign(T, { mode, interval: h.interval });
+  rebuildTradingCharts(false);
+  setHistory(h.prices);
+  renderIdleStats();
 }
 
 function addRecords(recs) {
@@ -97,6 +130,7 @@ function addRecords(recs) {
     }
   }
   for (const id of ["liveChart", "walletChart", "convictionChart", "exposureChart"]) charts[id].update("none");
+  syncPriceLegend();
   addToTimeline(recs);
 }
 
@@ -186,14 +220,29 @@ function renderPipeline(s) {
 /* ------------------------------------------------------------------ wallet line and status */
 function stat(label, value) { return `<div class="stat"><span class="label">${label}</span><span class="value">${value}</span></div>`; }
 
+const NOT_YET = `<span class="muted" title="Starts with the session">—</span>`;
+
+/* Before a session: the starting wallet and today's price are known; the rest has not happened yet. */
+function renderIdleStats() {
+  $("#tradeStats").innerHTML = [
+    stat("Wallet", fmt.usd(parseFloat($("#cash").value) || 1000, 2)),
+    stat("vs. buy-and-hold", NOT_YET),
+    stat("BTC share", NOT_YET),
+    stat("Bitcoin price", T.latestPrice == null ? NOT_YET : fmt.usd(T.latestPrice)),
+    stat("Trades", NOT_YET),
+    stat("Worst loss", NOT_YET),
+  ].join("");
+}
+
 function renderStats(s) {
   if (!s) return;
+  if (!T.records.length && !s.n_trades) { renderIdleStats(); return; }  // a session still preparing its candles
   const vsHold = s.vs_bh_pct ? mark(s.vs_bh_pct > 0, fmt.pct(s.vs_bh_pct, 2)) : fmt.pct(0, 2, false);
   $("#tradeStats").innerHTML = [
     stat("Wallet", fmt.usd(s.equity, 2)),
     stat("vs. buy-and-hold", vsHold),
     stat("BTC share", fmt.share(s.exposure)),
-    stat("Bitcoin price", fmt.usd(s.price)),
+    stat("Bitcoin price", fmt.usd(s.price ?? T.latestPrice)),
     stat("Trades", `${fmt.int(s.n_trades)} <span class="small secondary">fees ${fmt.usd(s.fees_paid, 2)}</span>`),
     stat("Worst loss", fmt.pct(s.max_drawdown_pct, 1, false)),
   ].join("");
@@ -252,6 +301,7 @@ function stopPolling() { if (T.polling) clearInterval(T.polling); T.polling = nu
 
 /* ------------------------------------------------------------------ controls */
 function syncControls() {
+  if (!T.liveAllowed && $("#modeLive").checked) $("#modeReplay").checked = true;
   const mode = selectedMode(), prev = $("#interval").value;
   $("#interval").innerHTML = INTERVALS[mode].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
   $("#interval").value = INTERVALS[mode].some(([v]) => v === prev) ? prev : mode === "live" ? "5m" : "4h";
@@ -268,6 +318,17 @@ function syncControls() {
     ["1m", "5m", "15m", "1h"].includes(iv) ? "Short candles flip often: in the backtests, 1-hour candles lost to fees." : "",
     iv !== "1h" ? "The quant analyst abstains: its model is trained on 1-hour candles." : "",
   ].filter(Boolean).join(" ");
+  if (idle()) loadPreview();
+}
+
+/* A read-only demo (BTC_ALLOW_SYNC=0) runs Replay only: Live is shown, disabled, with the reason on hover. */
+function disableLive(reason) {
+  T.liveAllowed = false;
+  const input = $("#modeLive"), label = $('label[for="modeLive"]');
+  input.disabled = true;
+  label.title = reason;
+  label.setAttribute("aria-disabled", "true");
+  label.insertAdjacentHTML("beforeend", `<span class="visually-hidden"> (${esc(reason)})</span>`);
 }
 
 /* The news analyst reads cached daily scores: say which, and when they stop, before a session starts. */
@@ -297,7 +358,7 @@ async function startSession() {
   if (!body.analysts.length) { setStatus({ status: "error", message: "Pick at least one analyst under More settings." }); return; }
   Object.assign(T, { mode: body.mode, interval: body.interval, records: [], history: [], next: 0 });
   clearTimeline();
-  $("#liveEmpty").hidden = false;
+  $("#liveEmpty").hidden = true;
   rebuildTradingCharts(false);
   setStatus({ status: "starting", message: body.mode === "live" ? "Connecting to Binance…" : "Preparing candles and indicators…" });
   try {
@@ -317,6 +378,8 @@ function initTrading() {
   $("#convictionInfo").innerHTML = info("Bull strength minus bear strength, from −1 to +1. The shaded bands are the rating thresholds.", "Balance");
   $$('input[name="mode"]').forEach((el) => el.addEventListener("change", syncControls));
   $("#interval").addEventListener("change", syncControls);
+  $("#period").addEventListener("change", () => { if (idle()) loadPreview(); });
+  $("#cash").addEventListener("input", () => { if (idle()) renderIdleStats(); });
   $("#analystChecks").addEventListener("change", renderNewsNote);
   $("#speed").addEventListener("input", (e) => { $("#speedVal").textContent = e.target.value; });
   $("#startBtn").addEventListener("click", startSession);
@@ -327,14 +390,15 @@ function initTrading() {
   getJSON("/api/agents/config").then((cfg) => {
     sessionNews = cfg.news || null;
     defaultTeams = cfg.default_teams || {};
+    if (cfg.live_allowed === false) disableLive("Live mode runs locally; this demo uses Replay");
     syncControls();
   }).catch(() => {  /* no team list: start from every analyst except the quant, whose model is the costly one */
     $$("#analystChecks input").forEach((el) => { el.checked = el.value !== "quant"; });
     renderNewsNote();
   });
-  syncControls();
   rebuildTradingCharts(false);
-  renderStats({ equity: 1000, vs_bh_pct: 0, exposure: 0, price: null, n_trades: 0, fees_paid: 0, max_drawdown_pct: 0 });
+  renderIdleStats();
+  syncControls();
   /* A session started before a page reload keeps running on the server: pick it up. */
   getJSON("/api/session/state?since=0").then((st) => {
     if (st.status && st.status !== "idle") { T.mode = st.mode; T.interval = st.interval; rebuildTradingCharts(false); startPolling(); }

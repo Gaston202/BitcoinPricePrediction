@@ -193,8 +193,14 @@
       </div>
       <div class="actions">
         <button type="button" id="startBtn" class="btn primary">▶ Start</button>
-        <button type="button" id="stopBtn" class="btn" disabled>■ Stop</button>
+        <button type="button" id="stopBtn" class="btn" disabled title="Runs once a session has started">■ Stop</button>
       </div>
+      <div class="run-status" role="status">
+        <span class="run-pill" id="statusPill">idle</span>
+        <span id="statusMsg">Paper trading only: a simulated wallet, no order is ever sent.</span>
+        <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
+      </div>
+      <div id="notes" class="notes"></div>
       <details class="settings">
         <summary>More settings: speed, wallet, risk, debate rounds, analysts</summary>
         <div class="settings-body">
@@ -225,25 +231,20 @@
       </details>
     </section>
 
-    <div class="run-status" role="status">
-      <span class="run-pill" id="statusPill">idle</span>
-      <span id="statusMsg" class="secondary">Paper trading only: a simulated wallet, no order is ever sent. Choose a mode and press Start.</span>
-      <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
-    </div>
-    <div id="notes" class="notes"></div>
-
     <section class="card stats" id="tradeStats" aria-label="Wallet"></section>
 
     <section class="card">
       <div class="card-head">
         <h2>Bitcoin price and the agent's trades</h2>
-        <div class="legend">
-          <span><i class="sw line s1"></i>Price</span><span><i class="sw line ink"></i>Before the session</span>
-          <span><i class="sw line dashed"></i>Stop-loss</span><span>▲ Buy</span><span>▼ Sell</span>
+        <div class="legend" id="priceLegend">
+          <span data-series="price" hidden><i class="sw line s1"></i>Price</span>
+          <span data-series="before" hidden><i class="sw line ink"></i>Before the session</span>
+          <span data-series="stop" hidden><i class="sw line dashed"></i>Stop-loss</span>
+          <span data-series="buy" hidden>▲ Buy</span><span data-series="sell" hidden>▼ Sell</span>
         </div>
       </div>
       <div class="chart tall"><canvas id="liveChart" role="img" aria-label="Bitcoin price with the agent's buys and sells"></canvas>
-        <p class="chart-empty" id="liveEmpty">Press Start to watch the agent trade. Replay works offline.</p></div>
+        <p class="chart-hint" id="liveEmpty">Press Start to watch the agent trade</p></div>
     </section>
 
     <section class="card">

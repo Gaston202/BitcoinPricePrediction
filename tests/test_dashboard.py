@@ -347,3 +347,32 @@ def test_the_verdict_is_served_while_the_overview_is_still_building(monkeypatch)
     monkeypatch.setattr(dash, "_overview", {"status": "loading"})
     body = TestClient(dash.app).get("/api/overview").json()
     assert body["status"] == "loading" and len(body["evaluation"]["verdict"]) == 3
+
+
+def test_market_history_gives_the_replay_period_and_the_latest_price():
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    client = TestClient(dash.app)
+    h = client.get("/api/market/history", params={"interval": "4h", "period": "30d"}).json()
+    assert h["interval"] == "4h" and 150 <= len(h["prices"]) <= dash.PREVIEW_POINTS
+    from src.data import update
+
+    assert h["last_price"] == float(update.load_latest("1h")["close"].dropna().iloc[-1])  # what the Overview shows
+    assert h["prices"][0]["price"] > 1000
+    live = client.get("/api/market/history", params={"mode": "live", "interval": "5m"}).json()
+    assert live["interval"] == "1h" and live["prices"]
+    assert client.get("/api/market/history", params={"period": "2y"}).status_code == 400
+
+
+def test_live_sessions_are_refused_where_sync_is_disabled(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    monkeypatch.setattr(dash, "SYNC_ALLOWED", False)
+    client = TestClient(dash.app)
+    assert client.get("/api/agents/config").json()["live_allowed"] is False
+    r = client.post("/api/session/start", json={"mode": "live", "interval": "5m"})
+    assert r.status_code == 403 and "Replay" in r.json()["detail"]

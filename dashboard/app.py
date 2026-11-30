@@ -30,10 +30,12 @@ from src.agents.overview import build_overview, current_freshness, news_status
 from src.agents.session import (
     LIVE_INTERVALS,
     MAX_SPEED,
+    NO_NEW_DATA_DAYS,
     PERIODS,
     REPLAY_INTERVALS,
     TradingSession,
     news_scores,
+    period_start,
 )
 from src.data import binance, update
 from src.evaluation import forward_test
@@ -46,6 +48,9 @@ SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
 # A public demo (the Docker image) is read-only: no visitor can start a Binance download that changes the
 # data every other visitor sees.
 SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
+LIVE_OFF = "Live mode runs locally; this demo uses Replay"  # the read-only demo has no Live sessions either
+PREVIEW_POINTS = 1500  # price points sent for the chart before Start: smooth at any width, small to send
+LIVE_PREVIEW = pd.Timedelta(days=7)  # stored history shown before a Live session
 
 
 CODE_SUFFIXES = (".py", ".js", ".css", ".html")
@@ -323,12 +328,15 @@ def agents_config() -> JSONResponse:
             "replay_intervals": REPLAY_INTERVALS,
             "live_intervals": LIVE_INTERVALS,
             "periods": list(PERIODS),
+            "live_allowed": SYNC_ALLOWED,  # a read-only demo (Render) runs Replay only
         }
     )
 
 
 @app.post("/api/session/start")
 def start_session(req: StartRequest, x_visitor: str | None = Header(default=None)) -> JSONResponse:
+    if req.mode == "live" and not SYNC_ALLOWED:
+        raise HTTPException(403, LIVE_OFF)
     if not _data_ready.wait(DATA_READY_TIMEOUT):
         raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
     team = default_teams([req.interval])[req.interval]
@@ -378,6 +386,44 @@ def session_step(i: int, x_visitor: str | None = Header(default=None)) -> JSONRe
     if session is None or (state := session.state_at(i)) is None:
         raise HTTPException(404, "no stored state for this step")
     return ok(state)
+
+
+def _latest_close() -> tuple[pd.Timestamp, float]:
+    """The last closed hourly candle and its price: the same value the Overview and the header show."""
+    hourly = update.load_latest("1h")["close"].dropna()
+    return hourly.index.max(), float(hourly.iloc[-1])
+
+
+@app.get("/api/market/history")
+def market_history(
+    mode: Literal["replay", "live"] = "replay", interval: str = "4h", period: str = "90d"
+) -> JSONResponse:
+    """The stored price a session of these settings starts from, for the trading chart before Start.
+
+    Replay: the closes of the candles it will trade. Live: the last days of stored hourly closes (the 1-15 minute
+    candles are never stored). Thinned to PREVIEW_POINTS; `last_price` is the latest stored price.
+    """
+    if mode == "replay" and interval not in REPLAY_INTERVALS:
+        raise HTTPException(400, f"replay interval must be one of {list(REPLAY_INTERVALS)}")
+    stored = interval if mode == "replay" else "1h"
+    close = update.load_latest(stored)["close"].dropna()
+    try:
+        start = period_start(period, close.index) if mode == "replay" else close.index.max() - LIVE_PREVIEW
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if mode == "replay" and period == "new" and (close.index >= start).sum() < 2:  # as the replay itself falls back
+        start = close.index.max() - pd.Timedelta(days=NO_NEW_DATA_DAYS)
+    close = close.loc[close.index >= start]
+    close = close.iloc[:: max(1, -(-len(close) // PREVIEW_POINTS))]
+    last, last_price = _latest_close()
+    return ok(
+        {
+            "interval": stored,
+            "prices": [{"timestamp": t.isoformat(), "price": float(v)} for t, v in close.items()],
+            "last": last.isoformat(),
+            "last_price": last_price,
+        }
+    )
 
 
 @app.get("/api/market/price")

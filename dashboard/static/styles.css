@@ -185,7 +185,7 @@ main.wrap { padding-top: var(--s3); padding-bottom: var(--s6); }
   background: var(--surface); border: var(--border-w) solid var(--border); white-space: nowrap;
 }
 .btn:hover { background: var(--surface-2); }
-.btn:disabled { opacity: 0.5; cursor: default; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .icon-btn {
   display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
@@ -292,6 +292,14 @@ button.link { background: none; border: 0; padding: 0; color: inherit; font: inh
 .chart { position: relative; height: var(--chart-h); }
 .chart.tall { height: var(--chart-h-tall); }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); text-align: center; padding: var(--s3); }
+/* A light hint over a chart that already shows data: top centre, never hiding the line. */
+.chart-hint {
+  position: absolute; top: var(--s1); left: 50%; transform: translateX(-50%); margin: 0; pointer-events: none;
+  padding: var(--s-half) var(--s2); border-radius: 999px; font-size: var(--fs-sm); color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 85%, transparent); border: var(--border-w) solid var(--border);
+  white-space: nowrap; max-width: calc(100% - 2 * var(--s2)); overflow: hidden; text-overflow: ellipsis;
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---- tables: right-aligned tabular numbers, at most five columns */
 .table-wrap { overflow-x: auto; }
@@ -358,7 +366,11 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .checks label { display: inline-flex; align-items: center; gap: var(--s-half); }
 .checks input { accent-color: var(--accent); }
 
-.run-status { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+/* One small muted line under the controls: the session's state, then its progress. */
+.run-status { display: flex; align-items: center; gap: var(--s1) var(--s2); flex-wrap: wrap; width: 100%; font-size: var(--fs-sm); color: var(--ink-2); }
+.notes:empty { display: none; }
+.notes { width: 100%; }
+.segmented input:disabled + label { opacity: 0.45; cursor: not-allowed; }
 .run-pill { padding: 0 var(--s1); border-radius: var(--s-half); font-size: var(--fs-sm); font-weight: 600; background: var(--surface-2); border: var(--border-w) solid var(--border); }
 .run-pill.running { color: var(--accent-ink); border-color: var(--accent); }
 .run-pill.error { color: var(--bad); border-color: var(--bad); }
