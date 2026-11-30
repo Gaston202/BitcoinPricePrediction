@@ -26,9 +26,15 @@ import numpy as np
 import pandas as pd
 
 from src import config
+from src.atomic import atomic_path
 from src.evaluation.agent_backtest import DEVELOPMENT, WINDOWS, MarketData, window_table
 from src.evaluation.portfolio import (
-    STRATEGIES, bar_returns, performance, run_baseline, sharpe_difference_test, simulate_exposure,
+    STRATEGIES,
+    bar_returns,
+    performance,
+    run_baseline,
+    sharpe_difference_test,
+    simulate_exposure,
 )
 
 RESULTS_DIR = config.PROJECT_ROOT / "reports" / "results" / "rule"
@@ -36,7 +42,7 @@ AGENT_RESULTS = config.PROJECT_ROOT / "reports" / "results" / "agent"
 PRICE_CHOICE_PATH = config.PROJECT_ROOT / "src" / "modeling" / "selected_price_model.json"
 INTERVAL = "1h"
 DEV = "development"
-CAL_SHARE = 0.15          # last 15% of pre-window rows recalibrate the bands (split conformal), as in phase 4
+CAL_SHARE = 0.15  # last 15% of pre-window rows recalibrate the bands (split conformal), as in phase 4
 VARIANTS = ("pure", "trend_gated")
 GRID = {"entry": (0.52, 0.55, 0.58), "exit": (0.45, 0.48, 0.50), "k": (1.0, 2.0, 3.0)}
 # (name, simulate_exposure overrides) for the robustness checks
@@ -63,9 +69,9 @@ def range_feature_table(hourly: pd.DataFrame) -> pd.DataFrame:
 class RangeModel:
     """10% low band and 90% high band of the next 1h candle, as log distances from close[t]."""
 
-    models: dict          # "low" / "high" -> fitted LGBMRegressor (quantile)
-    features: dict        # "low" / "high" -> feature list
-    shift: dict           # "low" / "high" -> conformal shift added to the raw quantile
+    models: dict  # "low" / "high" -> fitted LGBMRegressor (quantile)
+    features: dict  # "low" / "high" -> feature list
+    shift: dict  # "low" / "high" -> conformal shift added to the raw quantile
     cutoff: pd.Timestamp
     n_train: int
 
@@ -85,8 +91,9 @@ class RangeModel:
         return bands
 
 
-def train_range_model(hourly: pd.DataFrame, cutoff: pd.Timestamp, feats: pd.DataFrame | None = None,
-                      seed: int = 0) -> RangeModel:
+def train_range_model(
+    hourly: pd.DataFrame, cutoff: pd.Timestamp, feats: pd.DataFrame | None = None, seed: int = 0
+) -> RangeModel:
     """Fit the selected quantile models on candles before `cutoff` (one-candle embargo) with the
     saved hyperparameters and features, then shift each band on the last 15% (split conformal)."""
     from src.modeling.price_targets import price_targets, quantile_model
@@ -152,23 +159,41 @@ BINANCE_FEES = {
 DIRECTION_GRID = {"entry": (0.52, 0.55, 0.58, 0.60), "exit": (0.40, 0.45, 0.48, 0.50)}
 
 
-def direction_only(rd: "RuleData", windows=(DEV, "2022_bear", "test")) -> pd.DataFrame:
+def direction_only(rd: RuleData, windows=(DEV, "2022_bear", "test")) -> pd.DataFrame:
     """For each Binance fee level: tune (entry, exit) on development at that fee, then report every window."""
     segs = {w: rd.segment(w) for w in windows}
-    grid_pts = [dict(zip(DIRECTION_GRID, v)) for v in itertools.product(*DIRECTION_GRID.values()) if v[1] < v[0]]
+    grid_pts = [
+        dict(zip(DIRECTION_GRID, v, strict=False)) for v in itertools.product(*DIRECTION_GRID.values()) if v[1] < v[0]
+    ]
     rows = []
     for label, fee in BINANCE_FEES.items():
-        dev = [(p, performance(simulate_exposure(segs[DEV]["close"], direction_targets(segs[DEV], **p), fee=fee),
-                               INTERVAL)["sharpe"]) for p in grid_pts]
+        dev = [
+            (
+                p,
+                performance(
+                    simulate_exposure(segs[DEV]["close"], direction_targets(segs[DEV], **p), fee=fee), INTERVAL
+                )["sharpe"],
+            )
+            for p in grid_pts
+        ]
         best = max(dev, key=lambda x: x[1])[0]
         for w, seg in segs.items():
             sim = simulate_exposure(seg["close"], direction_targets(seg, **best), fee=fee)
             bh = simulate_exposure(seg["close"], pd.Series(1.0, index=seg.index), fee=fee)
             test = sharpe_difference_test(bar_returns(sim["equity"]), bar_returns(bh["equity"]), INTERVAL)
             m = performance(sim, INTERVAL)
-            rows.append({"fee_level": label, "fee": fee, "window": w, **best, **m,
-                         "bh_sharpe": performance(bh, INTERVAL)["sharpe"],
-                         "vs_bh_diff": test["sharpe_diff"], "vs_bh_p": test["p_value"]})
+            rows.append(
+                {
+                    "fee_level": label,
+                    "fee": fee,
+                    "window": w,
+                    **best,
+                    **m,
+                    "bh_sharpe": performance(bh, INTERVAL)["sharpe"],
+                    "vs_bh_diff": test["sharpe_diff"],
+                    "vs_bh_p": test["p_value"],
+                }
+            )
     return pd.DataFrame(rows)
 
 
@@ -199,10 +224,10 @@ TRAIL_GRID = {"entry": (0.52, 0.55, 0.58), "exit": (0.45, 0.48, 0.50), "k": (1.0
 TRAIL_FEES = {k: BINANCE_FEES[k] for k in ("zero (reference)", "regular + BNB (0.075%)", "regular (0.100%)")}
 
 
-def trailing_stop(rd: "RuleData", windows=(DEV, "2022_bear", "test")) -> tuple[pd.DataFrame, pd.DataFrame]:
+def trailing_stop(rd: RuleData, windows=(DEV, "2022_bear", "test")) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(results, grid): per fee level, tune on development, report each window vs buy-and-hold."""
     segs = {w: rd.segment(w) for w in windows}
-    pts = [dict(zip(TRAIL_GRID, v)) for v in itertools.product(*TRAIL_GRID.values())]
+    pts = [dict(zip(TRAIL_GRID, v, strict=False)) for v in itertools.product(*TRAIL_GRID.values())]
     rows, grid_rows = [], []
     for label, fee in TRAIL_FEES.items():
         for w, seg in segs.items():
@@ -216,10 +241,20 @@ def trailing_stop(rd: "RuleData", windows=(DEV, "2022_bear", "test")) -> tuple[p
             sim = simulate_exposure(seg["close"], trailing_targets(seg, **best), fee=fee)
             bh = simulate_exposure(seg["close"], pd.Series(1.0, index=seg.index), fee=fee)
             t = sharpe_difference_test(bar_returns(sim["equity"]), bar_returns(bh["equity"]), INTERVAL)
-            rows.append({"fee_level": label, "fee": fee, "window": w, **best, **performance(sim, INTERVAL),
-                         "bh_sharpe": performance(bh, INTERVAL)["sharpe"],
-                         "vs_bh_diff": t["sharpe_diff"], "vs_bh_ci_low": t["ci_low"], "vs_bh_ci_high": t["ci_high"],
-                         "vs_bh_p": t["p_value"]})
+            rows.append(
+                {
+                    "fee_level": label,
+                    "fee": fee,
+                    "window": w,
+                    **best,
+                    **performance(sim, INTERVAL),
+                    "bh_sharpe": performance(bh, INTERVAL)["sharpe"],
+                    "vs_bh_diff": t["sharpe_diff"],
+                    "vs_bh_ci_low": t["ci_low"],
+                    "vs_bh_ci_high": t["ci_high"],
+                    "vs_bh_p": t["p_value"],
+                }
+            )
     return pd.DataFrame(rows), pd.DataFrame(grid_rows)
 
 
@@ -252,7 +287,7 @@ class RuleData:
 
 # --------------------------------------------------------------------------- experiments
 def grid() -> list[dict]:
-    return [dict(zip(GRID, v)) for v in itertools.product(*GRID.values())]
+    return [dict(zip(GRID, v, strict=False)) for v in itertools.product(*GRID.values())]
 
 
 def tune(rd: RuleData) -> pd.DataFrame:
@@ -292,7 +327,9 @@ def evaluate(rd: RuleData, chosen: dict[str, dict], windows=tuple(WINDOWS)) -> t
         for v in VARIANTS:
             sim = run_rule(seg, chosen[v], v)
             name = f"rule:{v}"
-            metrics.append({"window": win, "sample": sample, "strategy": name, **chosen[v], **performance(sim, INTERVAL)})
+            metrics.append(
+                {"window": win, "sample": sample, "strategy": name, **chosen[v], **performance(sim, INTERVAL)}
+            )
             returns[name] = bar_returns(sim["equity"])
         for base in STRATEGIES:
             sim = run_baseline(base, seg, INTERVAL)
@@ -307,8 +344,15 @@ def evaluate(rd: RuleData, chosen: dict[str, dict], windows=tuple(WINDOWS)) -> t
         for v in VARIANTS:
             for other in ("buy_and_hold", "sma200_filter", "model_only", agent):
                 if other in returns:
-                    tests.append({"window": win, "sample": sample, "strategy": f"rule:{v}", "versus": other,
-                                  **sharpe_difference_test(returns[f"rule:{v}"], returns[other], INTERVAL)})
+                    tests.append(
+                        {
+                            "window": win,
+                            "sample": sample,
+                            "strategy": f"rule:{v}",
+                            "versus": other,
+                            **sharpe_difference_test(returns[f"rule:{v}"], returns[other], INTERVAL),
+                        }
+                    )
     return pd.DataFrame(metrics), pd.DataFrame(tests)
 
 
@@ -319,32 +363,41 @@ def robustness(rd: RuleData, chosen: dict[str, dict], windows=(DEV, "test")) -> 
         seg = rd.segment(win)
         for v in VARIANTS:
             for name, kw in {"as_chosen": {}, **STRESS}.items():
-                rows.append({"window": win, "variant": v, "check": name, **chosen[v],
-                             **performance(run_rule(seg, chosen[v], v, **kw), INTERVAL)})
+                rows.append(
+                    {
+                        "window": win,
+                        "variant": v,
+                        "check": name,
+                        **chosen[v],
+                        **performance(run_rule(seg, chosen[v], v, **kw), INTERVAL),
+                    }
+                )
             for p in grid():
-                rows.append({"window": win, "variant": v, "check": "grid", **p,
-                             **performance(run_rule(seg, p, v), INTERVAL)})
+                rows.append(
+                    {"window": win, "variant": v, "check": "grid", **p, **performance(run_rule(seg, p, v), INTERVAL)}
+                )
     return pd.DataFrame(rows)
 
 
 def save(df: pd.DataFrame, name: str) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_csv(RESULTS_DIR / name, index=False)
+    with atomic_path(RESULTS_DIR / name) as tmp:
+        df.to_csv(tmp, index=False)
 
 
 # --------------------------------------------------------------------------- trend backbone + ML overlay
 TREND_INTERVALS = ("4h", "1D")
 OVERLAYS = ("trend", "trend+timing", "trend+sizing", "trend+timing+sizing")
 OVERLAY_GRID = {"entry": (0.50, 0.52, 0.55, 0.58), "c": (0.006, 0.009, 0.012, 0.015)}
-WIDTH_SMOOTH = 24          # hours; the range width is averaged so the size does not flicker
-SIZE_BAND = 0.15           # minimum rebalance for the sized variants (same as the agent's default)
+WIDTH_SMOOTH = 24  # hours; the range width is averaged so the size does not flicker
+SIZE_BAND = 0.15  # minimum rebalance for the sized variants (same as the agent's default)
 
 
 def trend_on_hourly(table: pd.DataFrame, interval: str, hourly_index: pd.DatetimeIndex) -> pd.Series:
     """close > sma200 of the last *completed* `interval` candle, as known at each 1h close."""
     up = ((table["close"] > table["sma200"]) & table["sma200"].notna()).astype(float)
-    up.index = up.index + pd.Timedelta(interval)                    # known at the candle's close
-    decided_at = hourly_index + pd.Timedelta("1h")                 # a 1h row is decided at its close
+    up.index = up.index + pd.Timedelta(interval)  # known at the candle's close
+    decided_at = hourly_index + pd.Timedelta("1h")  # a 1h row is decided at its close
     known = up.reindex(up.index.union(decided_at)).ffill().reindex(decided_at)
     return pd.Series(known.to_numpy(), index=hourly_index).fillna(0.0)
 
@@ -377,11 +430,12 @@ def run_overlay(seg: pd.DataFrame, overlay: str, params: dict, **sim_kwargs) -> 
 
 def _overlay_points(overlay: str) -> list[dict]:
     keys = [k for k, used in (("entry", "timing" in overlay), ("c", "sizing" in overlay)) if used]
-    return [dict(zip(keys, v)) for v in itertools.product(*(OVERLAY_GRID[k] for k in keys))]
+    return [dict(zip(keys, v, strict=False)) for v in itertools.product(*(OVERLAY_GRID[k] for k in keys))]
 
 
-def trend_overlay(rd: "RuleData", windows=(DEV, "2022_bear", "test"),
-                  fees=("regular (0.100%)", "regular + BNB (0.075%)")) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def trend_overlay(
+    rd: RuleData, windows=(DEV, "2022_bear", "test"), fees=("regular (0.100%)", "regular + BNB (0.075%)")
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(results, sharpe tests, grid): per trend interval x overlay x fee, tuned on development."""
     rows, tests, grid_rows = [], [], []
     for tiv in TREND_INTERVALS:
@@ -403,8 +457,16 @@ def trend_overlay(rd: "RuleData", windows=(DEV, "2022_bear", "test"),
                 best = max(dev, key=lambda x: x[1])[0]
                 for w, seg in segs.items():
                     sim = run_overlay(seg, ov, best, fee=fee)
-                    rows.append({"trend": tiv, "fee_level": label, "overlay": ov, "window": w, **best,
-                                 **performance(sim, INTERVAL)})
+                    rows.append(
+                        {
+                            "trend": tiv,
+                            "fee_level": label,
+                            "overlay": ov,
+                            "window": w,
+                            **best,
+                            **performance(sim, INTERVAL),
+                        }
+                    )
                     returns[(ov, w)] = bar_returns(sim["equity"])
             for w, seg in segs.items():
                 bh = bar_returns(simulate_exposure(seg["close"], pd.Series(1.0, index=seg.index), fee=fee)["equity"])
@@ -412,6 +474,14 @@ def trend_overlay(rd: "RuleData", windows=(DEV, "2022_bear", "test"),
                     for name, other in (("buy_and_hold", bh), ("trend", returns[("trend", w)])):
                         if ov == "trend" and name == "trend":
                             continue
-                        tests.append({"trend": tiv, "fee_level": label, "overlay": ov, "window": w, "versus": name,
-                                      **sharpe_difference_test(returns[(ov, w)], other, INTERVAL)})
+                        tests.append(
+                            {
+                                "trend": tiv,
+                                "fee_level": label,
+                                "overlay": ov,
+                                "window": w,
+                                "versus": name,
+                                **sharpe_difference_test(returns[(ov, w)], other, INTERVAL),
+                            }
+                        )
     return pd.DataFrame(rows), pd.DataFrame(tests), pd.DataFrame(grid_rows)

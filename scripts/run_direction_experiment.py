@@ -68,7 +68,7 @@ def main() -> None:
         with atomic_path(OUT_DIR / f"direction_wf_{tag}.csv") as tmp:
             results.to_csv(tmp, index=False)
         with atomic_path(OUT_DIR / f"direction_params_{tag}.json") as tmp:
-            (tmp).write_text(json.dumps(params, indent=1, default=str))
+            tmp.write_text(json.dumps(params, indent=1, default=str))
         ranking = pd.concat({v: rank_models(results, v) for v in ("cal", "raw")}, names=["variant"])
         with atomic_path(OUT_DIR / f"direction_ranking_{tag}.csv") as tmp:
             ranking.to_csv(tmp)

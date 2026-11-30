@@ -21,6 +21,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.atomic import atomic_path  # noqa: E402
 from src.llm_agent import agent as ag  # noqa: E402
 from src.llm_agent.brief import PROMPT_VERSION  # noqa: E402
 from src.llm_agent.inputs import AgentInputs  # noqa: E402
@@ -29,6 +30,7 @@ from src.llm_agent.llm import CachedLLM  # noqa: E402
 
 def tag() -> str:
     from src.llm_agent.llm import env_model
+
     model = env_model()
     return f"{PROMPT_VERSION}-{model.split('/')[-1].split(':')[0]}"
 
@@ -41,7 +43,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("step", choices=["probe", "run", "evaluate"])
     p.add_argument("--interval", choices=["1h", "4h", "1D"], default="1D")
-    p.add_argument("--window", choices=["development", "dev_2025h1", "dev_2025mj", "2022_bear", "test"], default="development")
+    p.add_argument(
+        "--window", choices=["development", "dev_2025h1", "dev_2025mj", "2022_bear", "test"], default="development"
+    )
     p.add_argument("--max-calls", type=int, default=None, help="stop after this many new (uncached) LLM calls")
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
@@ -53,15 +57,20 @@ def main() -> None:
         ag.save(pr, f"leakage_probe_{tag()}.csv")
         summary = ag.probe_summary(pr)
         summary["cost_usd"] = llm.cost
-        (ag.RESULTS_DIR / f"leakage_probe_summary_{tag()}.json").write_text(json.dumps(summary, indent=1))
+        with atomic_path(ag.RESULTS_DIR / f"leakage_probe_summary_{tag()}.json") as tmp:
+            tmp.write_text(json.dumps(summary, indent=1))
         print(json.dumps(summary, indent=1))
     elif a.step == "run":
         from src.llm_agent.llm import QuotaExhausted
+
         llm = CachedLLM(max_calls=a.max_calls)
         try:
             dec = ag.run_window(ai, llm, a.interval, a.window)
         except QuotaExhausted:
-            print(f"stopped after {llm.calls} new calls (cap or daily free quota); rerun tomorrow to resume from the cache")
+            print(
+                f"stopped after {llm.calls} new calls (cap or daily free quota); "
+                "rerun tomorrow to resume from the cache"
+            )
             return
         ag.save(dec, decisions_path(a.interval, a.window).name)
         print(dec["action"].value_counts().to_string(), f"\ninvalid: {(~dec['valid']).sum()}")

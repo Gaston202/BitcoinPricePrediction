@@ -23,7 +23,8 @@ MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 PAID_ALLOWED = {"anthropic/claude-haiku-5.5"}
 # Local models served by Ollama (free, offline): model id "ollama/<name>", e.g. "ollama/qwen3:8b".
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
-# Local models served by Unsloth Studio (free, GPU): model id "studio/<repo>", e.g. "studio/unsloth/Inkling-2-Mini-GGUF".
+# Local models served by Unsloth Studio (free, GPU): model id "studio/<repo>",
+# e.g. "studio/unsloth/Inkling-2-Mini-GGUF".
 # The model must already be loaded in Studio. Inkling needs reasoning_effort "low": "none" breaks its JSON output.
 STUDIO_URL = os.environ.get("STUDIO_URL", "http://127.0.0.1:8888/v1/chat/completions")
 STUDIO_REASONING_EFFORT = os.environ.get("STUDIO_REASONING_EFFORT", "low")
@@ -65,23 +66,28 @@ def model_cache_path(model: str) -> Path:
 
 
 class CachedLLM:
-    def __init__(self, model: str | None = None, cache_path: Path | None = None, offline: bool = False,
-                 max_calls: int | None = None):
+    def __init__(
+        self,
+        model: str | None = None,
+        cache_path: Path | None = None,
+        offline: bool = False,
+        max_calls: int | None = None,
+    ):
         self.model = model or env_model()
-        self.max_calls = max_calls   # stop before the free daily quota (1,000 requests) is reached
+        self.max_calls = max_calls  # stop before the free daily quota (1,000 requests) is reached
         cache_path = cache_path or model_cache_path(self.model)
         self.studio = self.model.startswith("studio/")
         self.local = self.model.startswith("ollama/") or self.studio
         if not (self.local or self.model.endswith(":free") or self.model in PAID_ALLOWED):
             raise ValueError(f"model {self.model} is neither free nor approved")
-        self.reasoning = self.model.endswith(":free")   # paid model: answer directly, no hidden reasoning
+        self.reasoning = self.model.endswith(":free")  # paid model: answer directly, no hidden reasoning
         self.cache_path = cache_path
         self.offline = offline
         self.cache: dict[str, dict] = {}
         if cache_path.exists():
             for line in cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
-                    try:   # parallel runs append to one file; a rare interleaved line is skipped
+                    try:  # parallel runs append to one file; a rare interleaved line is skipped
                         rec = json.loads(line)
                     except ValueError:
                         continue
@@ -101,9 +107,15 @@ class CachedLLM:
             raise QuotaExhausted(f"stopped at the --max-calls cap of {self.max_calls} new calls")
         text, usage = self._post(system, user, max_tokens)
         self.cost += float(usage.get("cost") or 0.0)
-        rec = {"key": key, "model": self.model, "text": text, "ts": time.time(),
-               "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
-               "cost": usage.get("cost")}
+        rec = {
+            "key": key,
+            "model": self.model,
+            "text": text,
+            "ts": time.time(),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "cost": usage.get("cost"),
+        }
         with _lock:
             self.cache[key] = rec
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -114,17 +126,25 @@ class CachedLLM:
 
     def _post_ollama(self, system: str, user: str, max_tokens: int) -> tuple[str, dict]:
         """Local model: no thinking, JSON mode, deterministic sampling."""
-        payload = {"model": self.model.removeprefix("ollama/"), "stream": False, "think": False, "format": "json",
-                   "options": {"temperature": 0, "seed": 0, "num_predict": max_tokens},
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        payload = {
+            "model": self.model.removeprefix("ollama/"),
+            "stream": False,
+            "think": False,
+            "format": "json",
+            "options": {"temperature": 0, "seed": 0, "num_predict": max_tokens},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 resp = self.session.post(OLLAMA_URL, json=payload, timeout=TIMEOUT)
                 data = resp.json()
                 text = (data.get("message") or {}).get("content") or ""
                 if text.strip():
-                    return text, {"prompt_tokens": data.get("prompt_eval_count"),
-                                  "completion_tokens": data.get("eval_count"), "cost": 0.0}
+                    return text, {
+                        "prompt_tokens": data.get("prompt_eval_count"),
+                        "completion_tokens": data.get("eval_count"),
+                        "cost": 0.0,
+                    }
                 logger.info("empty Ollama answer, retry %d", attempt)
             except (requests.RequestException, ValueError) as exc:
                 logger.info("Ollama error %s, retry %d", type(exc).__name__, attempt)
@@ -132,17 +152,25 @@ class CachedLLM:
         raise RuntimeError("Ollama kept failing (is `ollama serve` running?)")
 
     def _post_studio(self, system: str, user: str, max_tokens: int) -> tuple[str, dict]:
-        payload = {"model": self.model.removeprefix("studio/"), "temperature": 0, "seed": 0, "max_tokens": max_tokens + 2000,
-                   "reasoning_effort": STUDIO_REASONING_EFFORT,
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        payload = {
+            "model": self.model.removeprefix("studio/"),
+            "temperature": 0,
+            "seed": 0,
+            "max_tokens": max_tokens + 2000,
+            "reasoning_effort": STUDIO_REASONING_EFFORT,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 data = self.session.post(STUDIO_URL, json=payload, timeout=TIMEOUT).json()
                 text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
                 if text.strip():
                     u = data.get("usage") or {}
-                    return text, {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"),
-                                  "cost": 0.0}
+                    return text, {
+                        "prompt_tokens": u.get("prompt_tokens"),
+                        "completion_tokens": u.get("completion_tokens"),
+                        "cost": 0.0,
+                    }
                 logger.info("empty Studio answer %s, retry %d", str(data)[:150], attempt)
             except (requests.RequestException, ValueError) as exc:
                 logger.info("Studio error %s, retry %d", type(exc).__name__, attempt)
@@ -156,25 +184,36 @@ class CachedLLM:
             return self._post_ollama(system, user, max_tokens)
         # The model thinks before answering; its hidden reasoning counts against max_tokens, so cap the
         # reasoning and leave room for the JSON answer.
-        payload = {"model": self.model, "temperature": 0, "seed": 0, "max_tokens": max_tokens,
-                   "response_format": {"type": "json_object"},
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "seed": 0,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
         if self.reasoning:
             payload["max_tokens"] += REASONING_TOKENS
             payload["reasoning"] = {"max_tokens": REASONING_TOKENS}
         wait = 10.0
         for attempt in range(1, MAX_RETRIES + 1):
             try:
-                resp = self.session.post(OPENROUTER_URL, json=payload, timeout=TIMEOUT,
-                                         headers={"Authorization": f"Bearer {self.api_key}",
-                                                  "X-Title": "BTC single LLM agent (student project)"})
+                resp = self.session.post(
+                    OPENROUTER_URL,
+                    json=payload,
+                    timeout=TIMEOUT,
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "X-Title": "BTC single LLM agent (student project)",
+                    },
+                )
                 data = resp.json() if resp.status_code == 200 else None
                 if isinstance(data, dict) and data.get("choices"):
                     choice = data["choices"][0]
                     text = choice["message"].get("content") or ""
                     if text.strip():
                         return text, data.get("usage") or {}
-                    if choice.get("finish_reason") == "length":   # ran out of tokens while thinking: give more
+                    if choice.get("finish_reason") == "length":  # ran out of tokens while thinking: give more
                         payload["max_tokens"] *= 2
                         logger.info("empty answer (length), retrying with max_tokens=%d", payload["max_tokens"])
                         continue
@@ -193,6 +232,7 @@ class CachedLLM:
 def parse_action(text: str) -> tuple[str, str, bool]:
     """(action, reason, valid). Anything unreadable becomes HOLD (valid=False)."""
     from src.llm_agent.brief import ACTIONS
+
     try:
         m = re.search(r"\{.*\}", text, re.S)
         obj = json.loads(m.group(0) if m else text)

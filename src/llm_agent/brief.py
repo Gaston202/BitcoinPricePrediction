@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pandas as pd
-
-import os
 
 # v1: scrubbed headlines. v2: news as scores only (the leakage probe on v1 guessed the year 48% vs ~22% chance).
 PROMPT_VERSION = os.environ.get("LLM_AGENT_PROMPT", "v2")
@@ -43,7 +43,7 @@ Answer with JSON only: {{"action": "LONG" | "SHORT" | "FLAT" | "HOLD", "reason":
 NEWS_HELP = {
     "v1": "headlines from the last 24 hours, with numbers, years and months removed.",
     "v2": "yesterday's Bitcoin news sentiment from -1 (very negative) to +1 (very positive), scored by a language "
-          "model from the day's headlines, its 3-day average, and the number of headlines (0 = no news).",
+    "model from the day's headlines, its 3-day average, and the number of headlines (0 = no news).",
 }
 SYSTEM_PROMPT = SYSTEM_PROMPT.format(news_help=NEWS_HELP[PROMPT_VERSION])
 
@@ -70,7 +70,8 @@ def render(row: pd.Series, interval: str, position: str, pnl_pct: float | None, 
         f"- Transaction count (7d avg) z-score: {_f(row['tx_count_z'])}",
         f"- Hash rate 30-day change: {_f(row['hash_rate_30d_chg_pct'], 1, True)}",
         f"- MVRV: {_f(row['mvrv'])} (30-day change {_f(row['mvrv_30d_chg'], 2)})",
-        f"- Exchange net flow, last 7 days: {_f(row['exchange_netflow_7d_pct_of_reserve'], 2, True)} of exchange reserves",
+        f"- Exchange net flow, last 7 days: {_f(row['exchange_netflow_7d_pct_of_reserve'], 2, True)}"
+        " of exchange reserves",
         f"- Exchange reserves 30-day change: {_f(row['exchange_reserve_30d_chg_pct'], 2, True)}",
         "",
         "SENTIMENT",
@@ -81,16 +82,21 @@ def render(row: pd.Series, interval: str, position: str, pnl_pct: float | None, 
         "",
         "ML MODELS (weak)",
         f"- P(next 1h up): latest {_f(row['p_up_latest'], 3)}, 24h average {_f(row['p_up_24h_avg'], 3)}",
-        f"- Next 4h high: 10% {_f(row['next4h_high_q10_pct'], 2, True)}, 50% {_f(row['next4h_high_q50_pct'], 2, True)}, "
+        f"- Next 4h high: 10% {_f(row['next4h_high_q10_pct'], 2, True)}, "
+        f"50% {_f(row['next4h_high_q50_pct'], 2, True)}, "
         f"90% {_f(row['next4h_high_q90_pct'], 2, True)}",
         f"- Next 4h low: 10% {_f(row['next4h_low_q10_pct'], 2, True)}, 50% {_f(row['next4h_low_q50_pct'], 2, True)}, "
         f"90% {_f(row['next4h_low_q90_pct'], 2, True)}",
         "",
-        *(["NEWS (last 24h)", *([f"- {t}" for t in row["headlines"]] or ["- (no headlines)"])]
-          if PROMPT_VERSION == "v1" else
-          ["NEWS (yesterday)",
-           f"- Sentiment {_f(row.get('news_score_1d'), 2)} (3-day average {_f(row.get('news_score_3d'), 2)}), "
-           f"{_f(row.get('news_count_1d'), 0)} headlines"]),
+        *(
+            ["NEWS (last 24h)", *([f"- {t}" for t in row["headlines"]] or ["- (no headlines)"])]
+            if PROMPT_VERSION == "v1"
+            else [
+                "NEWS (yesterday)",
+                f"- Sentiment {_f(row.get('news_score_1d'), 2)} (3-day average {_f(row.get('news_score_3d'), 2)}), "
+                f"{_f(row.get('news_count_1d'), 0)} headlines",
+            ]
+        ),
         "",
         "YOUR POSITION",
         f"- Current: {position}" + (f", P&L since entry {_f(pnl_pct, 1, True)}" if pnl_pct is not None else ""),

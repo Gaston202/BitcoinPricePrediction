@@ -21,12 +21,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.atomic import atomic_path  # noqa: E402
 from src.evaluation import rule_strategy as rs  # noqa: E402
 
 
 def main() -> None:
     t0 = time.time()
     from src.evaluation.agent_backtest import MarketData
+
     rd = rs.RuleData(MarketData.build(intervals=("1h", "4h", "1D"), scorers=("lexicon",)))
     print(f"data ready ({time.time() - t0:.0f}s)", flush=True)
     tuning = rs.tune(rd)
@@ -41,10 +43,12 @@ def main() -> None:
     trail, trail_grid = rs.trailing_stop(rd)
     rs.save(trail, "trailing_stop.csv")
     rs.save(trail_grid, "trailing_stop_grid.csv")
-    for df, name in zip(rs.trend_overlay(rd), ("trend_overlay.csv", "trend_overlay_tests.csv", "trend_overlay_grid.csv")):
+    for df, name in zip(
+        rs.trend_overlay(rd), ("trend_overlay.csv", "trend_overlay_tests.csv", "trend_overlay_grid.csv"), strict=False
+    ):
         rs.save(df, name)
-    (rs.RESULTS_DIR / "selection.json").write_text(json.dumps({"params": chosen, "range_model": rd.range_info},
-                                                              indent=1))
+    with atomic_path(rs.RESULTS_DIR / "selection.json") as tmp:
+        tmp.write_text(json.dumps({"params": chosen, "range_model": rd.range_info}, indent=1))
     cols = ["window", "strategy", "total_return", "sharpe", "max_drawdown", "trades"]
     print(metrics[cols].round(3).to_string(index=False))
     print(f"done in {(time.time() - t0) / 60:.1f} min -> {rs.RESULTS_DIR}")
