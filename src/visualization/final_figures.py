@@ -1,8 +1,11 @@
 """Figures for the final report and slides that no notebook exports: the agent pipeline, the verdict under
-both fill timings, and the forward test. Everything is read from reports/results/agent/, so the figures show
-the same numbers as docs/13.
+both fill timings, the forward test, the multi-agent test-window wallets and the news event study.
 
-Run: python scripts/make_final_figures.py
+The last two were exported by the former notebooks 08 and 09 (commit 63c7ae0), which the single-LLM-agent notebook
+replaced; the report and slides still show them, so they are rebuilt here. Agent figures read
+reports/results/agent/, so they show the same numbers as docs/13; the event study recomputes docs/12's table.
+
+Run: python scripts/make_final_figures.py (make figures)
 """
 
 from __future__ import annotations
@@ -11,9 +14,13 @@ from pathlib import Path
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from matplotlib.patches import FancyBboxPatch
 
+from src.agents.news_sentiment import load_sentiment
+from src.evaluation import news_analysis as na
+from src.evaluation.agent_backtest import price_frames
 from src.evaluation.agent_experiments import RESULTS_DIR, load_selection
 from src.visualization.style import AQUA, BLUE, GRID, NEUTRAL, ORANGE, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, save
 
@@ -161,10 +168,60 @@ def agent_pipeline() -> plt.Figure:
     return fig
 
 
+def test_equity(results: Path = RESULTS_DIR) -> plt.Figure:
+    """The selected multi-agent team's wallet on the test window per candle size, with buy-and-hold, SMA200 and cash."""
+    curves = pd.read_parquet(results / "equity_curves.parquet")
+    teams = load_selection()["team"]
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), sharey=True)
+    for ax, iv in zip(axes, INTERVALS, strict=True):
+        chosen = f"agent:{teams[iv]}"
+        lines = (
+            (chosen, BLUE, 2.0),
+            ("buy_and_hold", NEUTRAL, 1.2),
+            ("sma200_filter", ORANGE, 1.2),
+            ("cash", "#333", 0.8),
+        )
+        for name, color, lw in lines:
+            c = curves[(curves["interval"] == iv) & (curves["window"] == TEST) & (curves["strategy"] == name)]
+            label = "agent" if name == chosen else name
+            ax.plot(pd.to_datetime(c["timestamp"]), c["equity"], color=color, lw=lw, label=label)
+        ax.set_title(f"Test window, {iv} candles")
+        ax.tick_params(axis="x", rotation=30)
+    axes[0].set_ylabel("wallet value ($, start 1,000)")
+    axes[0].legend(fontsize=8)
+    return fig
+
+
+NEWS_GROUPS = ["most bearish news", "all days", "most bullish news"]
+
+
+def news_event_study() -> plt.Figure:
+    """Mean 5-day return after the most bearish / bullish news days, per scorer, with docs/12's bootstrap CIs."""
+    daily_close = price_frames()["1D"]["close"]
+    scores = {name: s for name in ("lexicon", "llm") if len(s := load_sentiment(name))}
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    width = 0.8 / len(scores)
+    for i, (name, s) in enumerate(scores.items()):
+        e = na.event_study(na.align(s, daily_close)).set_index("group").loc[NEWS_GROUPS]
+        x = np.arange(len(NEWS_GROUPS)) + i * width
+        mean = e["mean_5d_return"] * 100
+        ax.bar(x, mean, width, label=name, color=BLUE if name == "llm" else ORANGE)
+        err = [mean - e["ci_low"] * 100, e["ci_high"] * 100 - mean]
+        ax.errorbar(x, mean, yerr=err, fmt="none", ecolor="#333", capsize=4)
+    ax.set_xticks(np.arange(len(NEWS_GROUPS)) + width * (len(scores) - 1) / 2, NEWS_GROUPS)
+    ax.axhline(0, color=NEUTRAL, lw=1)
+    ax.set_ylabel("mean 5-day log return (%)")
+    ax.set_title("What happened in the 5 days after extreme news days (95% bootstrap CI)")
+    ax.legend()
+    return fig
+
+
 FIGURES = {
     "10_agent_pipeline": agent_pipeline,
     "10_verdict_fills": verdict_fills,
     "10_forward_test": forward_test,
+    "08_test_equity": test_equity,
+    "09_event_study": news_event_study,
 }
 
 

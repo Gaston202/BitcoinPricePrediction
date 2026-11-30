@@ -19,7 +19,7 @@ IMAGE ?= btc-dashboard
 DOCKER_PORT ?= 7860   # not PORT: many shells already export PORT for other tools
 NEWS_SOURCE ?= hn
 
-.PHONY: test lint data news sentiment sentiment-llm tune agent rule forward seed notebooks all docker-build docker-run space
+.PHONY: test lint data news sentiment sentiment-llm tune agent rule llm figures forward seed notebooks all docker-build docker-run space
 
 test:
 	$(PY) -m pytest -q
@@ -47,6 +47,11 @@ tune:
 rule:
 	$(PY) scripts/run_rule_strategy.py
 
+# The single LLM agent (docs/15) from its cached answers: no model is called.
+llm:
+	LLM_AGENT_PROMPT=v1 OPENROUTER_MODEL=studio/unsloth/Inkling-2-Mini-GGUF $(PY) scripts/run_llm_agent.py evaluate
+	LLM_AGENT_PROMPT=v1 OPENROUTER_MODEL=anthropic/claude-haiku-5.5 $(PY) scripts/run_llm_agent.py evaluate
+
 agent:
 	$(PY) scripts/run_agent_evaluation.py all
 
@@ -56,10 +61,14 @@ forward:
 seed:
 	$(PY) scripts/run_forward_test.py seed-live
 
+# Report and slide figures no notebook exports (agent pipeline, verdict, forward test, test wallets, news study).
+figures:
+	$(PY) scripts/make_final_figures.py
+
 notebooks:
 	for nb in notebooks/0*.ipynb; do $(PY) -m jupyter nbconvert --to notebook --execute --inplace "$$nb" || exit 1; done
 
-all: data sentiment agent notebooks test
+all: data sentiment agent llm figures notebooks test
 
 docker-build:
 	docker build -t $(IMAGE) .
