@@ -42,6 +42,15 @@ def asof(series: pd.Series, available_at: pd.DatetimeIndex, when: pd.DatetimeInd
     return out.astype(float)
 
 
+def sma200_distance_pct(data: MarketData, interval: str, when: pd.DatetimeIndex) -> np.ndarray:
+    """Distance (%) of the last completed `interval` candle's close to its SMA200, as known at each `when`.
+
+    The brief's trend input; the trend-rule control (evidence.py) reads the very same numbers."""
+    t = data.table(interval, "llm")
+    dist = (t["close"] / t["sma200"] - 1) * 100
+    return asof(dist, t.index + pd.Timedelta(interval), when)
+
+
 def zscore(s: pd.Series, window: int = 365) -> pd.Series:
     m, sd = s.rolling(window, min_periods=90).mean(), s.rolling(window, min_periods=90).std()
     return (s - m) / sd
@@ -137,9 +146,7 @@ class AgentInputs:
 
         # trend: last completed 4h and 1D candles
         for iv in ("4h", "1D"):
-            t = self.data.table(iv, "llm")
-            dist = (t["close"] / t["sma200"] - 1) * 100
-            out[f"dist_sma200_{iv}_pct"] = asof(dist, t.index + pd.Timedelta(iv), close_t)
+            out[f"dist_sma200_{iv}_pct"] = sma200_distance_pct(self.data, iv, close_t)
         hc = self.hourly["close"]
         hclose_known = hc.index + pd.Timedelta("1h")
         for days in (7, 30):

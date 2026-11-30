@@ -149,7 +149,8 @@ def freeze_inputs(last_news_day: pd.Timestamp) -> dict[str, int]:
     return {"candles": len(candles), "headlines": len(headlines), "news_days": len(scores)}
 
 
-def _extend(frozen: pd.Series, path: Path, column: str) -> pd.Series:
+def extend_frozen(frozen: pd.Series, path: Path, column: str) -> pd.Series:
+    """The snapshot's series followed by the frozen forward rows in `path` (forward wins on overlap)."""
     forward = pd.read_parquet(path)[column]
     joined = pd.concat([frozen, forward])
     return joined[~joined.index.duplicated(keep="last")].sort_index()
@@ -169,8 +170,8 @@ def seed_live_data() -> int:
     if not CANDLES_FILE.exists():
         raise FileNotFoundError(f"{CANDLES_FILE} is missing: the frozen forward-test data must be committed")
     candles = pd.read_parquet(CANDLES_FILE)
-    funding = _extend(external.load_funding(), FUNDING_FILE, "funding_rate")
-    fear_greed = _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
+    funding = extend_frozen(external.load_funding(), FUNDING_FILE, "funding_rate")
+    fear_greed = extend_frozen(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
     update.rebuild_latest(update.combined_raw(live=candles))
     update.LIVE_DIR.mkdir(parents=True, exist_ok=True)
     with atomic_path(update.FUNDING_FILE) as tmp:
@@ -190,8 +191,8 @@ def load_market_data(record: dict) -> MarketData:
     The intervals come from `record`, the same frozen config `run` checks.
     """
     raw = update.combined_raw(update.load_snapshot(), pd.read_parquet(CANDLES_FILE))
-    funding = _extend(external.load_funding(), FUNDING_FILE, "funding_rate")
-    fear_greed = _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
+    funding = extend_frozen(external.load_funding(), FUNDING_FILE, "funding_rate")
+    fear_greed = extend_frozen(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
     news_scores = {
         NEWS_SCORER: pd.concat([load_sentiment(NEWS_SCORER), pd.read_parquet(SENTIMENT_FILE)], ignore_index=True),
         # Teams without a news analyst read the "llm" table by default; its news columns go unused. The LLM

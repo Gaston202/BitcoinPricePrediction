@@ -1,0 +1,11 @@
+model,interval,strategy,complete,sharpe,sharpe_per_hour
+anthropic/claude-haiku-5.5,1D,llm:long_short,True,1.0104171833833675,0.010795646871706295
+anthropic/claude-haiku-5.5,1D,llm:long_only,True,0.313900583326434,0.003353822466743474
+anthropic/claude-haiku-5.5,4h,llm:long_short,True,1.0396804084366769,0.011108305295571335
+anthropic/claude-haiku-5.5,4h,llm:long_only,True,0.3613193737544056,0.0038604612343361654
+studio/unsloth/Inkling-2-Mini-GGUF,1h,llm:long_short,True,1.523452426816842,0.016277092963410632
+studio/unsloth/Inkling-2-Mini-GGUF,1h,llm:long_only,True,0.6675940297643734,0.007132805654455177
+baidu/ernie-5.5-flash-preview:free,1h,llm:long_short,False,2.488453117882603,0.02658749431348924
+baidu/ernie-5.5-flash-preview:free,1h,llm:long_only,False,2.488453117882603,0.02658749431348924
+ollama/qwen3:8b,1h,llm:long_short,False,-11.812920316855536,-0.12621332887209136
+ollama/qwen3:8b,1h,llm:long_only,False,-11.812920316855536,-0.12621332887209136

@@ -36,7 +36,16 @@ SHORT_WINDOWS = {
 def bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     if window == "development":
         return DEVELOPMENT
+    if window == "forward":
+        return forward_bounds()
     return SHORT_WINDOWS[window] if window in SHORT_WINDOWS else WINDOWS[window][:2]
+
+
+def forward_bounds() -> tuple[pd.Timestamp, pd.Timestamp]:
+    """The multi-agent forward test's frozen window (docs/13 §10): after the snapshot, up to the frozen candles."""
+    from src.evaluation import forward_test
+
+    return forward_test.FORWARD_START, pd.read_parquet(forward_test.CANDLES_FILE).index.max()
 
 
 def run_window(
@@ -125,10 +134,15 @@ def probe_summary(p: pd.DataFrame) -> dict:
 
 
 # --------------------------------------------------------------------------- evaluation
+def above_sma200(table: pd.DataFrame) -> pd.Series:
+    """1 where the candle closed above its SMA200, else 0: the trend rule every comparison in docs/15 uses."""
+    return ((table["close"] > table["sma200"]) & table["sma200"].notna()).astype(float)
+
+
 def baselines(ai: AgentInputs, interval: str, window: str) -> dict[str, pd.Series]:
     start, end = bounds(window)
     ind = ai.data.table(interval, "llm").loc[start:end]
-    above = ((ind["close"] > ind["sma200"]) & ind["sma200"].notna()).astype(float)
+    above = above_sma200(ind)
     return {
         "buy_and_hold": pd.Series(1.0, index=ind.index),
         "trend_long_only": above,

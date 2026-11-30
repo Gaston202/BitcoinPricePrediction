@@ -21,6 +21,7 @@ from src.data.external import load_funding
 from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
+from src.llm_agent.evidence import DEFLATED_FILE
 from src.llm_agent.simulate import action_to_positions, simulate_positions
 
 INTERVALS = ("1h", "4h", "1D")
@@ -277,6 +278,16 @@ def _final_files(results: Path) -> tuple[Path, Path, Path]:
     )
 
 
+def _deflated(results: Path) -> dict[str, float] | None:
+    """The final pick's deflated Sharpe ratio and the trials it counts, where that file has been written."""
+    path = results / DEFLATED_FILE  # scripts/llm_final_pick_evidence.py dsr (docs/15 §10.2)
+    if not path.exists():
+        return None
+    d = json.loads(path.read_text())
+    dsr = _num(d.get("dsr"))
+    return None if dsr is None else {"dsr": dsr, "n_trials": int(d["n_trials"])}  # NaN is not valid JSON
+
+
 def _num(v: Any) -> float | None:
     """A float for JSON; None for a missing value (NaN), which JSON cannot carry."""
     return None if v is None or (isinstance(v, float) and math.isnan(v)) or pd.isna(v) else float(v)
@@ -345,6 +356,7 @@ def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
         ],
         "passed": robust_business_criterion_met(me["sharpe"], late["sharpe"], bh["sharpe"]),
         "significant": "buy_and_hold" in vs.index and bool(vs.loc["buy_and_hold", "p_value"] < SIGNIFICANT),
+        "deflated": _deflated(results),
         "curves": {name: _thin(sim["equity"]) for name, sim in curves.items()},
         "last_action": POSITION_NAMES[float(action_to_positions(decisions["action"]).iloc[-1])],
         "position_changes": len(position_changes(decisions)),

@@ -12,7 +12,9 @@ data published after every choice was made.
 decides every hour (LONG, SHORT through a 1x perpetual, FLAT or HOLD) from an anonymised brief: trend, on-chain,
 sentiment, scrubbed headlines and the team's ML models. On the unseen test window (2025-07-09 → 2026-09-30) it
 passes the business criterion: **Sharpe 1.52 vs −0.31 for buy-and-hold**, +82% vs −23%, worst loss −22% vs −54%,
-13 position changes, also with fills one candle late, and **p = 0.03**, the only significant result in the project.
+13 position changes, also with fills one candle late, and **p = 0.03**, the only result in the project below 0.05. Deflated for the 10 strategies tried on the test
+window it is not significant (DSR 0.81), and it does not beat the plain daily SMA200 rule significantly (p = 0.30;
+docs/15 §10).
 Limits: one prompt and one falling-market window; the model recognises the era (but not what came next), so live
 paper trading is the clean exam. Most of its return follows the daily trend; what it adds is patience and judged
 exits. The rule strategies on the ML models fail at retail fees ([`docs/14`](docs/14_rule_strategy.md)).
