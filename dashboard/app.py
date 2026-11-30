@@ -37,6 +37,7 @@ from src.agents.session import (
 )
 from src.data import binance, update
 from src.evaluation import forward_test
+from src.evaluation.agent_experiments import RESULTS_DIR
 
 logger = logging.getLogger("dashboard")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -47,6 +48,21 @@ SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
 SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
 
 
+CODE_SUFFIXES = (".py", ".js", ".css", ".html")
+
+
+def files_fingerprint(roots: tuple[Path, ...], suffixes: tuple[str, ...]) -> tuple:
+    """(path, modified time, size) of every file under `roots` with one of `suffixes`: changes when any of them does."""
+    out = []
+    for f in (f for root in roots for f in root.rglob("*") if f.suffix in suffixes):
+        try:
+            st = f.stat()
+        except OSError:  # removed while a pull or an editor's save swaps it: the next call sees the new state
+            continue
+        out.append((str(f), st.st_mtime_ns, st.st_size))
+    return tuple(sorted(out))
+
+
 def code_fingerprint(roots: tuple[Path, ...] = (Path(__file__).parent, config.PROJECT_ROOT / "src")) -> tuple:
     """(path, modified time, size) of every source and page file the server serves or runs.
 
@@ -54,14 +70,7 @@ def code_fingerprint(roots: tuple[Path, ...] = (Path(__file__).parent, config.PR
     after a `git pull` or a branch switch an old server sends new pages to an API they no longer match. Comparing
     this with the startup value lets the page say "restart the server" instead of rendering half-empty.
     """
-    out = []
-    for f in (f for root in roots for f in root.rglob("*") if f.suffix in (".py", ".js", ".css", ".html")):
-        try:
-            st = f.stat()
-        except OSError:  # removed while a pull or an editor's save swaps it: the next poll sees the new state
-            continue
-        out.append((str(f), st.st_mtime_ns, st.st_size))
-    return tuple(sorted(out))
+    return files_fingerprint(roots, CODE_SUFFIXES)
 
 
 STARTUP_CODE = code_fingerprint()
@@ -114,8 +123,7 @@ def _load_overview() -> None:
     if not _overview_lock.acquire(blocking=False):
         return  # a rebuild is already running
     try:
-        data = build_overview()
-        _overview = {"status": "ready", **data, "evaluation": _evaluation()}
+        _overview = {"status": "ready", **build_overview()}
     except Exception as exc:
         logger.exception("Overview failed")
         _overview = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -123,13 +131,26 @@ def _load_overview() -> None:
         _overview_lock.release()
 
 
+_evaluation_cache: tuple[tuple, dict[str, Any]] | None = None  # (results fingerprint, summary)
+
+
 def _evaluation() -> dict[str, Any]:
-    """The committed results; a broken results file costs only this section, not the whole Overview."""
+    """The committed results, read on request: they depend on no session and no overview build.
+
+    Re-read whenever a results file changes (a `make agent` run), cached otherwise. A file that cannot be read costs
+    only this section, and the error is not cached: the next request reads again.
+    """
+    global _evaluation_cache
+    key = files_fingerprint((RESULTS_DIR,), (".csv", ".json", ".parquet"))
+    if _evaluation_cache and _evaluation_cache[0] == key:
+        return _evaluation_cache[1]
     try:
-        return evaluation_summary()
+        summary = evaluation_summary()
     except Exception as exc:
         logger.exception("Evaluation results unreadable")
         return {"error": f"{type(exc).__name__}: {exc}"}
+    _evaluation_cache = (key, summary)
+    return summary
 
 
 def _rebuild_overview() -> None:
@@ -231,8 +252,8 @@ def index() -> FileResponse:
 def overview() -> JSONResponse:
     snapshot = _overview  # one read: a rebuild may swap it meanwhile
     if snapshot.get("status") != "ready":
-        return ok(snapshot)
-    return ok({**snapshot, "freshness": current_freshness(snapshot)})
+        return ok({**snapshot, "evaluation": _evaluation()})  # the verdict needs no build: show it while one runs
+    return ok({**snapshot, "freshness": current_freshness(snapshot), "evaluation": _evaluation()})
 
 
 @app.post("/api/overview/refresh")

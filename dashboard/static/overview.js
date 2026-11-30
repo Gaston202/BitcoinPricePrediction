@@ -83,10 +83,11 @@ function renderNow(d) {
   $("#nowPriceTime").textContent = fmt.dateTime(data.last);
   $("#nowPrice").textContent = fmt.usd(data.last_price);
   $("#nowChange").textContent = data.change_24h_pct == null ? "" : `${fmt.pct(data.change_24h_pct)} in 24 hours`;
-  if (!now) {
-    $("#nowAgent").textContent = "Agent";
-    $("#nowPosition").textContent = "Not enough data";
-    $("#nowWhy").textContent = "";
+  if (!now) {  // say what is missing: an older server sends no "now" at all
+    $("#nowAgent").textContent = "Agent now · 4-hour candles";
+    $("#nowPosition").textContent = "No current view";
+    $("#nowWhy").textContent = "Missing: " + (d.now_missing
+      || ("now" in d ? "the server sent no reason" : "this server runs older code than the page: restart it"));
     return;
   }
   const tip = `Code name: ${now.team}. Decided at the close of the ${fmt.dateTime(now.time)} candle.`;
@@ -126,12 +127,29 @@ const COMPARE = {
   drawdown: { agent: "agent_max_dd", bh: "bh_max_dd", sma: "sma_max_dd", format: (v) => fmt.frac(v, 0, false) },
 };
 
+/* The candle size, and under the one that passes the criterion "✓ passes": in words, not by colour alone. */
+function compareCategory(r) {
+  return r.passed ? [CANDLE[r.interval], "✓ passes"] : CANDLE[r.interval];
+}
+
+/* A series with no value at all (results written by an older evaluation) is named under its chart, not left out
+   silently: the legend would otherwise promise bars that never appear. */
+function missingNote(id, series) {
+  const missing = series.filter((s) => s.data.every((v) => v === null || v === undefined)).map((s) => s.label);
+  const note = $(`#${id}Missing`);
+  note.hidden = !missing.length;
+  note.textContent = missing.length ? `No ${missing.join(" or ")} values in the results files: rerun make agent.` : "";
+}
+
 function renderCompareCharts(rows) {
   const c = palette();
-  const categories = rows.map((r) => CANDLE[r.interval]);
-  const series = (metric) => SERIES.map((s) => ({ label: s.label, color: c[s.color], dashed: s.dashed, data: rows.map((r) => r[COMPARE[metric][s.key]]) }));
-  groupedBars("sharpeBars", categories, series("sharpe"), COMPARE.sharpe.format);
-  groupedBars("drawdownBars", categories, series("drawdown"), COMPARE.drawdown.format, { max: 0 });
+  const categories = rows.map(compareCategory);
+  const series = (metric) => SERIES.map((s) => ({ label: s.label, color: c[s.color], dashed: s.dashed, data: rows.map((r) => r[COMPARE[metric][s.key]] ?? null) }));
+  for (const [id, metric, opts] of [["sharpeBars", "sharpe", {}], ["drawdownBars", "drawdown", { max: 0 }]]) {
+    const s = series(metric);
+    groupedBars(id, categories, s, COMPARE[metric].format, opts);
+    missingNote(id, s);
+  }
 }
 
 function renderCompareTable(rows) {
@@ -205,7 +223,8 @@ function renderReplays(d) {
 function renderAnalystsNow(d) {
   const state = d.agent_now;
   $("#analystsSub").textContent = state ? `4-hour agent · ${fmt.dateTime(state.timestamp)}` : "";
-  $("#analystsNow").innerHTML = state ? state.reports.map(analystRow).join("") : `<p class="secondary">Not enough data.</p>`;
+  $("#analystsNow").innerHTML = state ? state.reports.map(analystRow).join("")
+    : `<p class="secondary">No current view: ${esc(d.now_missing || "the server sent none")}.</p>`;
 }
 
 function renderPriceHistory(d) {

@@ -320,3 +320,30 @@ def test_the_code_fingerprint_skips_a_file_that_vanishes_mid_walk(tmp_path):
     (tmp_path / "kept.py").write_text("x = 1")
     (tmp_path / "gone.py").symlink_to(tmp_path / "no_such_file.py")  # listed by the walk, fails on stat
     assert [Path(p).name for p, *_ in code_fingerprint((tmp_path,))] == ["kept.py"]
+
+
+def test_an_unreadable_results_file_heals_on_the_next_request(monkeypatch):
+    from dashboard import app as dash
+
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("half-written metrics.csv")
+        return {"verdict": [{"interval": "4h"}]}
+
+    monkeypatch.setattr(dash, "evaluation_summary", flaky)
+    monkeypatch.setattr(dash, "_evaluation_cache", None)
+    assert "half-written" in dash._evaluation()["error"]  # an error is never cached
+    assert dash._evaluation()["verdict"] and dash._evaluation()["verdict"] and len(calls) == 2  # then cached
+
+
+def test_the_verdict_is_served_while_the_overview_is_still_building(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    monkeypatch.setattr(dash, "_overview", {"status": "loading"})
+    body = TestClient(dash.app).get("/api/overview").json()
+    assert body["status"] == "loading" and len(body["evaluation"]["verdict"]) == 3

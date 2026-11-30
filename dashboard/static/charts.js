@@ -112,14 +112,19 @@ function groupedBars(id, categories, series, format, { min, max } = {}) {
     },
     options: {
       maintainAspectRatio: false,
-      layout: { padding: { top: 24, bottom: 4 } },
+      layout: { padding: { top: 24, bottom: 12 } },  // room for a two-line category label
       scales: {
-        x: { grid: { display: false }, border: { display: false } },
-        y: valueScale({ min, max, grace: "12%", ticks: { maxTicksLimit: 6, callback: (v) => format(v) } }),
+        // A category may be ["4-hour", "✓ passes"]: Chart.js draws an array as lines under the group.
+        x: { grid: { display: false }, border: { display: false }, ticks: { padding: 10 } },
+        // 22% grace keeps the value label under the lowest bar clear of the category labels.
+        y: valueScale({ min, max, grace: "22%", ticks: { maxTicksLimit: 6, callback: (v) => format(v) } }),
       },
       plugins: {
         valueLabels: { format },
-        tooltip: { callbacks: { label: (it) => ` ${it.dataset.label}: ${format(it.parsed.y)}` } },
+        tooltip: { callbacks: {
+          title: (items) => [].concat(categories[items[0].dataIndex]).join(" · "),  // a two-line label on one line
+          label: (it) => ` ${it.dataset.label}: ${format(it.parsed.y)}`,
+        } },
       },
     },
   });

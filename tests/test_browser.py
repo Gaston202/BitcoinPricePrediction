@@ -101,13 +101,39 @@ def _chart_values(page, canvas_id: str) -> int:
     )
 
 
+def _series_values(page, canvas_id: str) -> dict[str, int]:
+    """label -> how many non-empty bars that series draws."""
+    return page.evaluate(
+        """(id) => Object.fromEntries(Chart.getChart(document.getElementById(id)).data.datasets
+             .map((d) => [d.label, d.data.filter((v) => v !== null && v !== undefined).length]))""",
+        canvas_id,
+    )
+
+
 def test_every_tab_renders_with_no_console_errors(page, server):
     _open_overview(page, server)
-    assert page.locator("#verdicts > article").count() == 3
+    # The verdict: one card per candle size, each with its result, its team and its numbers (not an error line).
+    cards = page.locator("#verdicts > article")
+    assert cards.count() == 3
+    for i in range(3):
+        text = cards.nth(i).inner_text()
+        assert ("Passes" in text or "Fails" in text) and "Sharpe" in text and "vs buy-and-hold" in text, text
     assert page.inner_text("#headline").strip()
-    assert _chart_values(page, "sharpeBars") == 9 and _chart_values(page, "drawdownBars") == 9  # 3 sizes x 3 series
-    assert "Agent now" in page.inner_text("#nowAgent")
     assert page.locator(".section-error").count() == 0
+    # Both charts: every series has a bar for every candle size (the SMA200 drawdowns were once missing).
+    every_bar = {"Agent": 3, "Buy-and-hold": 3, "SMA200 rule": 3}
+    assert _series_values(page, "sharpeBars") == every_bar and _series_values(page, "drawdownBars") == every_bar
+    labels = page.evaluate("() => Chart.getChart(document.getElementById('sharpeBars')).data.labels")
+    assert ["4-hour", "✓ passes"] in labels  # the passing size is marked in words
+    # The agent card: a rating, a BTC share and a reason, never "Not enough data".
+    assert page.locator("#nowPosition .chip").inner_text().strip() in (
+        "Buy",
+        "Overweight",
+        "Hold",
+        "Underweight",
+        "Sell",
+    )
+    assert "in Bitcoin" in page.inner_text("#nowPosition") and page.inner_text("#nowWhy").startswith("Why: ")
     page.wait_for_function("() => document.getElementById('dataText').textContent.includes('live sync off')")
     assert page.get_attribute("#dataDot", "class") == "dot off"  # sync off is a setting, not a red error
 
@@ -176,3 +202,18 @@ def test_an_old_figures_link_opens_the_overview(page, server):
     assert page.locator(".tab").count() == 2
     assert page.get_attribute("#tabbtn-overview", "aria-selected") == "true"
     assert page.locator("#tab-overview.active").count() == 1 and not page.url.endswith("#figures")
+
+
+def test_a_server_running_older_code_says_so_instead_of_an_empty_agent_card(page, server):
+    # What the stale :8000 server sent: no "now", and a verdict without the fields this page renders.
+    def old_payload(route):
+        data = route.fetch().json()
+        data.pop("now")
+        data.pop("now_missing")
+        data["evaluation"] = {k: data["evaluation"][k] for k in ("verdict", "forward", "passed_on", "test_curves_4h")}
+        route.fulfill(json=data)
+
+    page.route("**/api/overview", old_payload)
+    _open_overview(page, server)
+    assert "restart it" in page.inner_text("#nowWhy")
+    assert "Couldn't load the verdict" in page.inner_text("#overviewBody")

@@ -106,10 +106,12 @@
           <div class="stack">
             <h3>Sharpe ratio <span class="small secondary">higher is better</span> <span id="sharpeInfo"></span></h3>
             <div class="chart"><canvas id="sharpeBars" role="img" aria-label="Sharpe ratio per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="sharpeBarsMissing" hidden></p>
           </div>
           <div class="stack">
             <h3>Worst loss <span class="small secondary">max drawdown, closer to 0 is better</span></h3>
             <div class="chart"><canvas id="drawdownBars" role="img" aria-label="Max drawdown per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="drawdownBarsMissing" hidden></p>
           </div>
         </div>
         <div class="table-wrap" id="compareTableWrap" hidden><table class="table" id="compareTable"></table></div>
