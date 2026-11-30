@@ -1,0 +1,4 @@
+# The project guide builder only (not the app, not the research): versions it was run with.
+reportlab==5.1.2
+pypdf==7.2.0
+pillow==13.0.0

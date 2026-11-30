@@ -181,7 +181,7 @@ scripts/                         runnable experiments (direction, multi-horizon,
 reports/results/                 saved experiment outputs read by notebooks 05-07
 dashboard/                       admin dashboard (python -m dashboard): FastAPI + Chart.js
 tests/                           pytest suite (runs in CI: .github/workflows/tests.yml)
-tools/report/                    builders of the final report, slides and project guide (see its README)
+tools/guide/                     builder of docs/project_guide.pdf (see its README)
 Makefile                         one-command pipeline: make test / data / news / sentiment / agent / notebooks
 ```
 
