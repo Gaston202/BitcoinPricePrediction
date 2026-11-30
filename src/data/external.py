@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from src import config
+from src.atomic import atomic_path
 from src.data import binance
 
 EXTERNAL_DIR = config.DATA_DIR / "external"
@@ -34,8 +35,10 @@ def freeze() -> dict[str, int]:
     fear_greed = binance.fetch_fear_greed()
     funding = funding[funding.index < SNAPSHOT_END]
     fear_greed = fear_greed[fear_greed.index < SNAPSHOT_END]
-    funding.to_parquet(FUNDING_FILE)
-    fear_greed.to_parquet(FEAR_GREED_FILE)
+    with atomic_path(FUNDING_FILE) as tmp:
+        funding.to_parquet(tmp)
+    with atomic_path(FEAR_GREED_FILE) as tmp:
+        fear_greed.to_parquet(tmp)
     return {"funding_rows": len(funding), "fear_greed_rows": len(fear_greed)}
 
 

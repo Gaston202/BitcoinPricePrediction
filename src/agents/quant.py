@@ -21,6 +21,7 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
 
 from src import config
+from src.atomic import atomic_path
 from src.features.returns import forward_log_return
 from src.features.short_term import candidate_pool
 
@@ -114,6 +115,7 @@ def get_model(hourly: pd.DataFrame, cutoff: pd.Timestamp, features: pd.DataFrame
             logger.info("Training the quant analyst's LightGBM on candles before %s", day)
             model = train(hourly, day, features)
             MODELS_DIR.mkdir(parents=True, exist_ok=True)
-            joblib.dump(model, path)
+            with atomic_path(path) as tmp:
+                joblib.dump(model, tmp)
         _cache[key] = model
         return model

@@ -26,6 +26,7 @@ import pandas as pd
 
 from src import config
 from src.agents.news_sentiment import LexiconScorer, load_sentiment, score_all
+from src.atomic import atomic_path
 from src.data import external, news, update
 from src.evaluation.agent_backtest import MarketData, agent_config, frames_from_raw, run_agent, segment, trade_targets
 from src.evaluation.agent_experiments import RESULTS_DIR, load_selection
@@ -96,7 +97,8 @@ def write_config(record: dict, path: Path = CONFIG_FILE) -> Path:
     if path.exists():
         raise FileExistsError(f"{path} already exists: the forward-test config is frozen")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=2) + "\n")
+    with atomic_path(path) as tmp:
+        tmp.write_text(json.dumps(record, indent=2) + "\n")
     return path
 
 
@@ -134,9 +136,12 @@ def freeze_inputs(last_news_day: pd.Timestamp) -> dict[str, int]:
     candles = _after_snapshot(update.load_live_candles())
     if candles.empty:
         raise ValueError("no live candles after the snapshot: run `python -m src.data.update` first")
-    candles.to_parquet(CANDLES_FILE)
-    _after_snapshot(update.load_funding()).to_frame("funding_rate").to_parquet(FUNDING_FILE)
-    _after_snapshot(update.load_fear_greed()).to_frame("fear_greed").to_parquet(FEAR_GREED_FILE)
+    with atomic_path(CANDLES_FILE) as tmp:
+        candles.to_parquet(tmp)
+    with atomic_path(FUNDING_FILE) as tmp:
+        _after_snapshot(update.load_funding()).to_frame("funding_rate").to_parquet(tmp)
+    with atomic_path(FEAR_GREED_FILE) as tmp:
+        _after_snapshot(update.load_fear_greed()).to_frame("fear_greed").to_parquet(tmp)
     news.download(f"{FORWARD_START:%Y-%m-%d}", f"{last_news_day:%Y-%m-%d}", NEWS_SOURCE)
     headlines = news.build_snapshot(NEWS_SOURCE, HEADLINES_FILE, start=FORWARD_START, end=last_news_day)
     one_batch = max(1, len(headlines))  # the lexicon is local: no reason to split the days into requests
@@ -168,11 +173,14 @@ def seed_live_data() -> int:
     fear_greed = _extend(external.load_fear_greed(), FEAR_GREED_FILE, "fear_greed")
     update.rebuild_latest(update.combined_raw(live=candles))
     update.LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    funding.to_frame("funding_rate").to_parquet(update.FUNDING_FILE)
-    fear_greed.to_frame("fear_greed").to_parquet(update.FEAR_GREED_FILE)
+    with atomic_path(update.FUNDING_FILE) as tmp:
+        funding.to_frame("funding_rate").to_parquet(tmp)
+    with atomic_path(update.FEAR_GREED_FILE) as tmp:
+        fear_greed.to_frame("fear_greed").to_parquet(tmp)
     # No last_sync: the header then shows the data's real age instead of claiming a download happened.
     update.write_status(update.SyncStatus(last_candle=candles.index.max().isoformat(), live_candles=len(candles)))
-    candles.to_parquet(update.LIVE_CANDLES)
+    with atomic_path(update.LIVE_CANDLES) as tmp:
+        candles.to_parquet(tmp)
     return len(candles)
 
 

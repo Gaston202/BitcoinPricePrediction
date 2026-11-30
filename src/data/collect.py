@@ -25,6 +25,7 @@ from binance.exceptions import BinanceAPIException, BinanceRequestException
 from requests.exceptions import RequestException
 
 from src import config
+from src.atomic import atomic_path
 from src.data.binance import klines_to_frame, to_ms
 from src.data.update import last_closed_open_time
 
@@ -95,7 +96,8 @@ def snapshot_path(symbol: str, interval: str, start: pd.Timestamp, end: pd.Times
 def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Timestamp) -> None:
     """Write the parquet file plus a provenance metadata JSON next to it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path)
+    with atomic_path(path) as tmp:
+        df.to_parquet(tmp)
     metadata = {
         "symbol": config.SYMBOL,
         "interval": config.BASE_INTERVAL,
@@ -108,7 +110,8 @@ def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Tim
         "source": "Binance REST /api/v3/klines via python-binance",
         "python_binance_version": version("python-binance"),
     }
-    path.with_name(path.stem + "_metadata.json").write_text(json.dumps(metadata, indent=2))
+    with atomic_path(path.with_name(path.stem + "_metadata.json")) as tmp:
+        tmp.write_text(json.dumps(metadata, indent=2))
 
 
 def load_raw(path: Path | None = None) -> pd.DataFrame:

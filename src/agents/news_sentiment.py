@@ -37,6 +37,7 @@ import pandas as pd
 import requests
 
 from src import config
+from src.atomic import atomic_path
 from src.data.news import load_headlines
 
 logger = logging.getLogger(__name__)
@@ -415,7 +416,8 @@ def score_all(
             done = done[~pd.to_datetime(done["day"], utc=True).isin(pd.to_datetime(new["day"], utc=True))]
         done = pd.concat([done, new[SENTIMENT_COLUMNS]], ignore_index=True) if len(done) else new[SENTIMENT_COLUMNS]
         path.parent.mkdir(parents=True, exist_ok=True)
-        done.to_parquet(path, index=False)
+        with atomic_path(path) as tmp:
+            done.to_parquet(tmp, index=False)
         if (i // batch_days) % 10 == 0:
             logger.info("%s: %d/%d days scored", scorer.name, min(i + batch_days, len(items)), len(items))
     return done.sort_values("day").reset_index(drop=True)

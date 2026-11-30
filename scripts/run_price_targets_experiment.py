@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import config  # noqa: E402
+from src.atomic import atomic_path  # noqa: E402
 from src.features.short_term import BAR_HOURS, candidate_pool  # noqa: E402
 from src.features.targets import TargetBuilder  # noqa: E402
 from src.modeling.multi_horizon import rank_models, run_target  # noqa: E402
@@ -95,7 +96,8 @@ def _run_dir5d(a, features, builder, trials, windows, quarterly, stem, log) -> N
     )
     out = stem("dir5d")
     ranking = pd.concat({v: rank_models(rows, v) for v in ("cal", "raw")}, names=["variant"])
-    ranking.to_csv(f"{out}_ranking.csv")
+    with atomic_path(f"{out}_ranking.csv") as tmp:
+        ranking.to_csv(tmp)
     _save(out, rows, qrows, preds, meta)
     print(ranking.loc["cal"].round(3).to_string(), flush=True)
 
@@ -125,11 +127,15 @@ def _run_price_levels(a, features, bars, bar_hours, trials, windows, quarterly, 
 
 
 def _save(stem, rows, qrows, preds, meta) -> None:
-    rows.to_csv(f"{stem}_wf.csv", index=False)
+    with atomic_path(f"{stem}_wf.csv") as tmp:
+        rows.to_csv(tmp, index=False)
     if len(qrows):
-        qrows.to_csv(f"{stem}_quarterly.csv", index=False)
-    preds.to_parquet(f"{stem}_predictions.parquet")
-    Path(f"{stem}_meta.json").write_text(json.dumps(meta, indent=1, default=str))
+        with atomic_path(f"{stem}_quarterly.csv") as tmp:
+            qrows.to_csv(tmp, index=False)
+    with atomic_path(f"{stem}_predictions.parquet") as tmp:
+        preds.to_parquet(tmp)
+    with atomic_path(Path(f"{stem}_meta.json")) as tmp:
+        tmp.write_text(json.dumps(meta, indent=1, default=str))
 
 
 if __name__ == "__main__":

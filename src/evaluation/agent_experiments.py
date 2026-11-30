@@ -24,6 +24,7 @@ import pandas as pd
 
 from src import config
 from src.agents.config import INTERVAL_PRESETS
+from src.atomic import atomic_path
 from src.evaluation.agent_backtest import (
     DEVELOPMENT,
     INTERVALS,
@@ -102,17 +103,18 @@ def select_team(data: MarketData, intervals=INTERVALS, teams=None) -> tuple[pd.D
 
 def save_selection(chosen: dict, presets: dict) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    SELECTION_FILE.write_text(
-        json.dumps(
-            {
-                "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
-                "rule": "highest Sharpe on the development period",
-                "team": chosen,
-                "presets": presets,
-            },
-            indent=2,
+    with atomic_path(SELECTION_FILE) as tmp:
+        tmp.write_text(
+            json.dumps(
+                {
+                    "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
+                    "rule": "highest Sharpe on the development period",
+                    "team": chosen,
+                    "presets": presets,
+                },
+                indent=2,
+            )
         )
-    )
 
 
 def load_selection() -> dict:
@@ -354,9 +356,11 @@ def save(df: pd.DataFrame, name: str) -> Path:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     path = RESULTS_DIR / name
     if name.endswith(".parquet"):
-        df.to_parquet(path, index=False)
+        with atomic_path(path) as tmp:
+            df.to_parquet(tmp, index=False)
     else:
-        df.to_csv(path, index=False, float_format="%.6g")
+        with atomic_path(path) as tmp:
+            df.to_csv(tmp, index=False, float_format="%.6g")
     return path
 
 

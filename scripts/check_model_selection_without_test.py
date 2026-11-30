@@ -17,6 +17,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.atomic import atomic_path
 from src.modeling.multi_horizon import rank_models  # noqa: E402
 
 RESULTS = Path(__file__).resolve().parents[1] / "reports" / "results"
@@ -47,7 +48,8 @@ def main() -> None:
             )
     table = pd.DataFrame(rows)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    table.to_csv(OUT, index=False, float_format="%.4f")
+    with atomic_path(OUT) as tmp:
+        table.to_csv(tmp, index=False, float_format="%.4f")
     print(table.to_string(index=False))
     wo = table[table["scope"] == "without the test window"]
     best = wo.loc[wo["best_mean_sign_auc"].idxmax()]

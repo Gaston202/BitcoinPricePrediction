@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 
 from src import config
+from src.atomic import atomic_path
 
 # Categorical slots, used in this fixed order (validated colorblind-safe for <= 3 series).
 BLUE = "#2a78d6"
@@ -59,4 +60,5 @@ def apply_style() -> None:
 def save(fig: plt.Figure, name: str) -> None:
     """Save a figure to reports/figures/<name>.png for use in the report."""
     config.FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(config.FIGURES_DIR / f"{name}.png")
+    with atomic_path(config.FIGURES_DIR / f"{name}.png") as tmp:
+        fig.savefig(tmp, format="png")  # the temp name ends in .tmp

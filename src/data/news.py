@@ -34,6 +34,7 @@ import pandas as pd
 import requests
 
 from src import config
+from src.atomic import atomic_path
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +222,8 @@ def download(start: str, end: str, source: str = "hn", fetch: Callable | None = 
                 time.sleep(BLOCKED_PAUSE)
         if raw is None:
             continue
-        _cache_file(folder, day).write_text(json.dumps(raw))
+        with atomic_path(_cache_file(folder, day)) as tmp:
+            tmp.write_text(json.dumps(raw))
         downloaded += 1
         if i % 50 == 0 or i == len(todo):
             logger.info("%s: %d/%d days done (last %s, %d rows)", source, i, len(todo), f"{day:%Y-%m-%d}", len(raw))
@@ -250,7 +252,8 @@ def build_snapshot(
         raise NewsError(f"no relevant headlines cached in {cache_dir(source)}")
     df = pd.concat(frames, ignore_index=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out, index=False)
+    with atomic_path(out) as tmp:
+        df.to_parquet(tmp, index=False)
     return df
 
 

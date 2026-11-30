@@ -29,6 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 from src import config
+from src.atomic import atomic_path
 from src.data import binance
 from src.data.clean import fill_gaps
 from src.data.external import read_column
@@ -71,7 +72,8 @@ def read_status() -> SyncStatus:
 
 def write_status(status: SyncStatus) -> None:
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    STATUS_FILE.write_text(json.dumps(asdict(status), indent=2))
+    with atomic_path(STATUS_FILE) as tmp:
+        tmp.write_text(json.dumps(asdict(status), indent=2))
 
 
 def load_snapshot() -> pd.DataFrame:
@@ -111,7 +113,8 @@ def rebuild_latest(raw: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
         frames[rule] = resample_ohlcv(frames["1h"], rule)
     config.INTERIM_DIR.mkdir(parents=True, exist_ok=True)
     for rule, df in frames.items():
-        df.to_parquet(latest_path(rule))
+        with atomic_path(latest_path(rule)) as tmp:
+            df.to_parquet(tmp)
     return frames
 
 
@@ -134,7 +137,8 @@ def _sync_sentiment(status: SyncStatus) -> None:
         new = binance.fetch_funding_history(start)
         merged = new if old is None else pd.concat([old, new])
         merged = merged[~merged.index.duplicated(keep="last")].sort_index()
-        merged.to_parquet(FUNDING_FILE)
+        with atomic_path(FUNDING_FILE) as tmp:
+            merged.to_parquet(tmp)
         status.sentiment["funding"] = {
             "ok": True,
             "rows": len(merged),
@@ -144,7 +148,8 @@ def _sync_sentiment(status: SyncStatus) -> None:
         status.sentiment["funding"] = {"ok": False, "error": str(exc)[:ERROR_CHARS]}
     try:
         fng = binance.fetch_fear_greed()
-        fng.to_parquet(FEAR_GREED_FILE)
+        with atomic_path(FEAR_GREED_FILE) as tmp:
+            fng.to_parquet(tmp)
         status.sentiment["fear_greed"] = {"ok": True, "rows": len(fng), "last": fng.index.max().isoformat()}
     except Exception as exc:
         status.sentiment["fear_greed"] = {"ok": False, "error": str(exc)[:ERROR_CHARS]}
@@ -175,7 +180,8 @@ def sync(
                 live = pd.concat([live, new[live.columns] if len(live) else new])
                 live = live[~live.index.duplicated(keep="last")].sort_index()
                 LIVE_DIR.mkdir(parents=True, exist_ok=True)
-                live.to_parquet(LIVE_CANDLES)
+                with atomic_path(LIVE_CANDLES) as tmp:
+                    live.to_parquet(tmp)
                 added = len(new)
         status.ok, status.error = True, None
         status.last_sync = status.last_attempt
