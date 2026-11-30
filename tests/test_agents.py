@@ -94,7 +94,7 @@ def test_momentum_flags_oversold_and_overbought():
 def test_analysts_abstain_without_data():
     assert sentiment_analyst({}).confidence == 0
     assert quant_analyst({"p_up": float("nan")}).confidence == 0
-    assert sentiment_analyst({"funding_rate": 0.001}).score < 0  # crowded longs -> contrarian bearish
+    assert sentiment_analyst({"funding_avg_3": 0.001}).score < 0  # crowded longs -> contrarian bearish
     assert quant_analyst({"p_up": 0.6}).score > 0
 
 

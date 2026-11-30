@@ -9,6 +9,7 @@ Same call shape as TradingAgents' propagate(), but every step is a rule.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -18,11 +19,31 @@ from src.agents.config import make_config
 from src.agents.execution import ManagerState, Wallet, portfolio_manager, risk_debate, trader
 from src.agents.memory import DecisionMemory
 from src.agents.researchers import rate, run_debate
-from src.agents.state import AgentState
+from src.agents.state import AgentState, AnalystReport, FinalDecision, ResearchPlan
+
+# The market facts each decision stores for the dashboard's "what the agents saw" panel.
+MARKET_SNAPSHOT_KEYS = (
+    "atr_pct",
+    "vol_ratio",
+    "rsi14",
+    "ema20",
+    "ema50",
+    "sma200",
+    "funding_rate",
+    "fear_greed",
+    "long_short_ratio",
+    "p_up",
+    "news_score_3d",
+)
+
+
+def buy_and_hold(initial_cash: float, fee: float, price, first_price: float):
+    """The wallet value of buying BTC with everything at the first price (one fee) and holding it."""
+    return initial_cash * (1 - fee) * price / first_price
 
 
 class TradingAgentsGraph:
-    def __init__(self, cfg: dict | None = None, interval: str = "1h", memory_log=None) -> None:
+    def __init__(self, cfg: dict | None = None, interval: str = "1h", memory_log: Path | None = None) -> None:
         self.cfg = make_config(**(cfg or {}))
         self.interval = interval
         self.wallet = Wallet(cash=self.cfg["initial_cash"], fee=self.cfg["fee"])
@@ -36,23 +57,18 @@ class TradingAgentsGraph:
         self.last_state: AgentState | None = None
 
     # ------------------------------------------------------------------ one decision
-    def propagate(self, row: dict, timestamp: Any) -> AgentState:
-        self.step += 1
-        ts = pd.Timestamp(timestamp).isoformat()
-        price = float(row["close"])
-        if self.first_price is None:
-            self.first_price = price
-        self.memory.settle(self.step, price, ts)
-
+    def _analyst_reports(self, row: dict) -> list[AnalystReport]:
+        """Every configured analyst's report, weighted by its configured weight and its track record."""
         reports = []
         for name in self.cfg["analysts"]:
             rep = ANALYSTS[name](row)
             multiplier = self.memory.weight_multiplier(name) if self.cfg["memory_reweighting"] else 1.0
             rep.weight = self.cfg["analyst_weights"][name] * multiplier
             reports.append(rep)
+        return reports
 
-        plan = run_debate(reports, row, self.cfg["max_debate_rounds"], self.cfg["rating_thresholds"])
-        # The research manager rates the conviction trend, not one candle's noise.
+    def _smooth_rating(self, plan: ResearchPlan) -> None:
+        """The research manager rates the conviction trend, not one candle's noise."""
         span = self.cfg["conviction_smoothing"]
         alpha = 2 / (span + 1)
         raw = plan.conviction
@@ -62,6 +78,31 @@ class TradingAgentsGraph:
             plan.rationale += (
                 f" Smoothed over ~{span} candles the conviction is {self.smoothed:+.2f} -> final rating {plan.rating}."
             )
+
+    def _execute(self, decision: FinalDecision, price: float, ts: str) -> None:
+        """Trade the approved decision and re-arm (or clear) the stop-loss and take-profit."""
+        before = self.wallet.btc
+        self.wallet.rebalance(decision.target_exposure, price, ts, "; ".join(decision.reasons[-2:]))
+        self.ms.last_trade_step = self.step
+        if self.wallet.btc > before:  # opened / added: arm fresh exits
+            self.ms.stop_loss, self.ms.take_profit = decision.stop_loss, decision.take_profit
+        if self.wallet.btc == 0:
+            self.ms.stop_loss = self.ms.take_profit = None
+        if decision.exit_reason == "take_profit":
+            self.ms.take_profit = None  # half banked; the rest runs with the stop
+            self.ms.reentry_blocked = True
+
+    def propagate(self, row: dict, timestamp: Any) -> AgentState:
+        """One closed candle through the whole pipeline: analysts, debate, trader, risk team, manager, wallet."""
+        self.step += 1
+        ts = pd.Timestamp(timestamp).isoformat()
+        price = float(row["close"])
+        if self.first_price is None:
+            self.first_price = price
+        self.memory.settle(self.step, price, ts)
+        reports = self._analyst_reports(row)
+        plan = run_debate(reports, row, self.cfg["max_debate_rounds"], self.cfg["rating_thresholds"])
+        self._smooth_rating(plan)
         if self.step == self.ms.paused_until:
             # The kill-switch pause is over: measure the drawdown from today's equity again.
             # Keeping the old peak would re-fire the kill switch on the first candle back in
@@ -74,17 +115,7 @@ class TradingAgentsGraph:
         decision = portfolio_manager(plan, proposal, views, row, self.wallet, self.peak, self.step, self.ms, self.cfg)
 
         if decision.action != "HOLD":
-            before = self.wallet.btc
-            self.wallet.rebalance(decision.target_exposure, price, ts, "; ".join(decision.reasons[-2:]))
-            self.ms.last_trade_step = self.step
-            if self.wallet.btc > before:  # opened / added: arm fresh exits
-                self.ms.stop_loss, self.ms.take_profit = decision.stop_loss, decision.take_profit
-            if self.wallet.btc == 0:
-                self.ms.stop_loss = self.ms.take_profit = None
-            if decision.exit_reason == "take_profit":
-                self.ms.take_profit = None  # half banked; the rest runs with the stop
-                self.ms.reentry_blocked = True
-
+            self._execute(decision, price, ts)
         equity = self.wallet.value(price)
         self.peak = max(self.peak, equity)
         self.max_dd = min(self.max_dd, equity / self.peak - 1)
@@ -98,22 +129,7 @@ class TradingAgentsGraph:
             proposal=proposal,
             risk_views=views,
             decision=decision,
-            market={
-                k: row.get(k)
-                for k in (
-                    "atr_pct",
-                    "vol_ratio",
-                    "rsi14",
-                    "ema20",
-                    "ema50",
-                    "sma200",
-                    "funding_rate",
-                    "fear_greed",
-                    "long_short_ratio",
-                    "p_up",
-                    "news_score_3d",
-                )
-            },
+            market={k: row.get(k) for k in MARKET_SNAPSHOT_KEYS},
         )
         self.last_state = state
         return state
@@ -128,8 +144,9 @@ class TradingAgentsGraph:
             )
             self.ms.stop_loss = self.ms.take_profit = None
             self.ms.last_trade_step = self.step
-        self.peak = max(self.peak, self.wallet.value(price))
-        self.max_dd = min(self.max_dd, self.wallet.value(price) / self.peak - 1)
+        equity = self.wallet.value(price)
+        self.peak = max(self.peak, equity)
+        self.max_dd = min(self.max_dd, equity / self.peak - 1)
         return {"trade": exit_trade}
 
     # ------------------------------------------------------------------ reporting
@@ -137,7 +154,7 @@ class TradingAgentsGraph:
         price = price if price is not None else (self.last_state.price if self.last_state else None)
         init = self.cfg["initial_cash"]
         equity = self.wallet.value(price) if price else init
-        bh = init * (1 - self.cfg["fee"]) * price / self.first_price if price and self.first_price else init
+        bh = buy_and_hold(init, self.cfg["fee"], price, self.first_price) if price and self.first_price else init
         sells = [t for t in self.wallet.trades if t["side"] == "SELL"]
         return {
             "equity": equity,
@@ -190,5 +207,5 @@ def run_backtest(
         )
     df = pd.DataFrame(rows).set_index("timestamp")
     if len(df):
-        df["bh_equity"] = graph.cfg["initial_cash"] * (1 - graph.cfg["fee"]) * df["price"] / df["price"].iloc[0]
+        df["bh_equity"] = buy_and_hold(graph.cfg["initial_cash"], graph.cfg["fee"], df["price"], df["price"].iloc[0])
     return graph, df

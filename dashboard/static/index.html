@@ -13,7 +13,6 @@
   <script src="/static/charts.js" defer></script>
   <script src="/static/overview.js" defer></script>
   <script src="/static/trading.js" defer></script>
-  <script src="/static/figures.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -23,7 +22,6 @@
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tabbtn-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
       <button class="tab" role="tab" id="tabbtn-trading" data-tab="trading" aria-controls="tab-trading" aria-selected="false">Agent trading</button>
-      <button class="tab" role="tab" id="tabbtn-figures" data-tab="figures" aria-controls="tab-figures" aria-selected="false">Report figures</button>
     </nav>
     <div class="header-tools">
       <div class="status">
@@ -52,6 +50,10 @@
 </header>
 
 <main class="wrap">
+  <div id="restartBanner" class="card error-box" role="alert" hidden>
+    <p>This page is newer than the server that sent it: the dashboard's files changed after the server started, so some
+      sections may be missing. Stop <code>python -m dashboard</code> (Ctrl+C) and start it again.</p>
+  </div>
   <!-- ============================== OVERVIEW ============================== -->
   <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview">
     <div id="overviewLoading" class="loading" role="status">Loading the latest data and replaying the agents…</div>
@@ -104,17 +106,19 @@
           <div class="stack">
             <h3>Sharpe ratio <span class="small secondary">higher is better</span> <span id="sharpeInfo"></span></h3>
             <div class="chart"><canvas id="sharpeBars" role="img" aria-label="Sharpe ratio per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="sharpeBarsMissing" hidden></p>
           </div>
           <div class="stack">
             <h3>Worst loss <span class="small secondary">max drawdown, closer to 0 is better</span></h3>
             <div class="chart"><canvas id="drawdownBars" role="img" aria-label="Max drawdown per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="drawdownBarsMissing" hidden></p>
           </div>
         </div>
         <div class="table-wrap" id="compareTableWrap" hidden><table class="table" id="compareTable"></table></div>
       </section>
 
       <!-- Everything else -->
-      <details class="more" id="overviewMore">
+      <details class="more">
         <summary>Details: full results, forward test, replays, the analysts' views, price history</summary>
         <div class="more-body">
           <div class="grid-2">
@@ -189,8 +193,14 @@
       </div>
       <div class="actions">
         <button type="button" id="startBtn" class="btn primary">▶ Start</button>
-        <button type="button" id="stopBtn" class="btn" disabled>■ Stop</button>
+        <button type="button" id="stopBtn" class="btn" disabled title="Runs once a session has started">■ Stop</button>
       </div>
+      <div class="run-status" role="status">
+        <span class="run-pill" id="statusPill">idle</span>
+        <span id="statusMsg">Paper trading only: a simulated wallet, no order is ever sent.</span>
+        <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
+      </div>
+      <div id="notes" class="notes"></div>
       <details class="settings">
         <summary>More settings: speed, wallet, risk, debate rounds, analysts</summary>
         <div class="settings-body">
@@ -221,25 +231,20 @@
       </details>
     </section>
 
-    <div class="run-status" role="status">
-      <span class="run-pill" id="statusPill">idle</span>
-      <span id="statusMsg" class="secondary">Paper trading only: a simulated wallet, no order is ever sent. Choose a mode and press Start.</span>
-      <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
-    </div>
-    <div id="notes" class="notes"></div>
-
     <section class="card stats" id="tradeStats" aria-label="Wallet"></section>
 
     <section class="card">
       <div class="card-head">
         <h2>Bitcoin price and the agent's trades</h2>
-        <div class="legend">
-          <span><i class="sw line s1"></i>Price</span><span><i class="sw line ink"></i>Before the session</span>
-          <span><i class="sw line dashed"></i>Stop-loss</span><span>▲ Buy</span><span>▼ Sell</span>
+        <div class="legend" id="priceLegend">
+          <span data-series="price" hidden><i class="sw line s1"></i>Price</span>
+          <span data-series="before" hidden><i class="sw line ink"></i>Before the session</span>
+          <span data-series="stop" hidden><i class="sw line dashed"></i>Stop-loss</span>
+          <span data-series="buy" hidden>▲ Buy</span><span data-series="sell" hidden>▼ Sell</span>
         </div>
       </div>
       <div class="chart tall"><canvas id="liveChart" role="img" aria-label="Bitcoin price with the agent's buys and sells"></canvas>
-        <p class="chart-empty" id="liveEmpty">Press Start to watch the agent trade. Replay works offline.</p></div>
+        <p class="chart-hint" id="liveEmpty">Press Start to watch the agent trade</p></div>
     </section>
 
     <section class="card">
@@ -286,17 +291,7 @@
     </details>
   </section>
 
-  <!-- ============================== FIGURES ============================== -->
-  <section id="tab-figures" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-figures">
-    <div class="section-head">
-      <h2 class="headline">Report figures</h2>
-      <p class="lead">Every figure in the report and slides, generated by the notebooks. Click one to enlarge it.</p>
-    </div>
-    <p class="secondary" id="galleryEmpty" hidden>No figures yet: run the notebooks (<code>make notebooks</code>) to export them.</p>
-    <div id="gallery" class="stack"></div>
-  </section>
 </main>
 
-<div id="lightbox" class="lightbox" role="dialog" aria-label="Enlarged figure" hidden><img alt=""><p></p></div>
 </body>
 </html>

@@ -256,7 +256,7 @@ def point_scores(y, pred, close) -> dict:
     }
 
 
-def band_scores(target: str, y, q: dict) -> dict:
+def band_scores(y, q: dict) -> dict:
     """Pinball loss per quantile, plus the breach rate the agent's stop / take-profit would see."""
     y = np.asarray(y)
     out = {f"pinball_{int(a * 100)}": pinball(y, q[a], a) for a in QUANTILES}
@@ -268,6 +268,67 @@ def band_scores(target: str, y, q: dict) -> dict:
 
 
 # --- walk-forward -------------------------------------------------------------------------------------
+def _fit_models(names, tr, va, target, cols, har_cols, n_trials, seed) -> tuple[dict, dict]:
+    """Tune each model on the inner validation rows, then fit it on the training rows: (params, fitted)."""
+    params, fitted = {}, {}
+    for name in names:
+        use = list(dict.fromkeys(cols + (har_cols or []))) if name == "har" else cols
+        params[name] = tune(name, tr[use], tr[target], va[use], va[target], n_trials, seed)
+        fitted[name] = (build(name, params[name], seed, har_cols).fit(tr[use], tr[target]), use)
+    return params, fitted
+
+
+def _quantile_band(tr, va, target, cols, lgb_params, seed) -> tuple[dict, dict]:
+    """Quantile LightGBMs with the tuned settings, shifted on inner validation (split conformal): (models, shift)."""
+    qmodels = {a: quantile_model(a, lgb_params, seed).fit(tr[cols], tr[target]) for a in QUANTILES}
+    shift = {}
+    for a in QUANTILES:
+        resid = va[target].to_numpy() - qmodels[a].predict(va[cols])
+        shift[a] = float(np.quantile(resid, a))  # empirical a-quantile of residuals -> coverage a on val
+    return qmodels, shift
+
+
+def _score_rows(wname, target, y, close, cand, ref_name, qraw, qcal, n_features, block) -> list[dict]:
+    """One row per candidate (baselines and models) plus the raw and calibrated quantile bands."""
+
+    def head(model: str, kind: str) -> dict:  # the column order of the saved CSV
+        return {
+            "window": wname,
+            "target": target,
+            "model": model,
+            "kind": kind,
+            "n_window": len(y),
+            "n_features": n_features,
+        }
+
+    rows = []
+    for name, pred in cand.items():
+        kind = "baseline" if name.startswith("baseline") else "model"
+        row = {**head(name, kind), **point_scores(y, pred, close)}
+        if kind == "model":
+            row["mae_pvalue_vs_ref"] = block_bootstrap_mae_pvalue(y, pred, cand[ref_name], block)
+        rows.append(row)
+    for variant, q in (("raw", qraw), ("cal", qcal)):
+        rows.append(
+            {
+                **head(f"lgbm_quantile_{variant}", "quantile"),
+                **point_scores(y, q[0.5], close),
+                **band_scores(y, q),
+            }
+        )
+    return rows
+
+
+def _window_summary(rows: list[dict], ref_name: str, n_features: int) -> str:
+    best = min((r for r in rows if r["kind"] == "model"), key=lambda r: r["mae"])
+    ref = next(r for r in rows if r["model"] == ref_name)
+    cal = next(r for r in rows if r["model"] == "lgbm_quantile_cal")
+    return (
+        f"({n_features} features; best MAE {best['mae']:.5f} {best['model']} vs "
+        f"{ref_name} {ref['mae']:.5f}; band coverage {cal['coverage_10_90']:.3f})"
+    )
+
+
 def run_price_target(
     features: pd.DataFrame,
     targets: pd.DataFrame,
@@ -286,27 +347,18 @@ def run_price_target(
     block = max(FIVE_DAYS_BARS[bar_hours], h)
     names = [m for m in model_names if not (m == "har" and target == "ret_5d")]
     data = features.join(targets[[target]]).dropna(subset=[target])
+    ref_name = "baseline:zero" if target == "ret_5d" else f"baseline:rolling_mean_{BASELINE_WINDOW}"
+    feat_cols = list(features.columns)
     rows, qrows, preds, meta = [], [], [], {}
     for wname, (start, end) in windows.items():
         if log:
             log(f"{target} window {wname}: start")
         tr, va, win = window_splits(data, start, end, embargo=h)
-        feat_cols = [c for c in features.columns]
         sel = select_regression_features(tr[feat_cols], tr[target], va[feat_cols], va[target], seed=seed)
         cols = sel["features"]
         har_cols = har_columns(target, bar_hours) if target != "ret_5d" else None
-        params, fitted = {}, {}
-        for name in names:
-            use = list(dict.fromkeys(cols + (har_cols or []))) if name == "har" else cols
-            params[name] = tune(name, tr[use], tr[target], va[use], va[target], n_trials, seed)
-            fitted[name] = (build(name, params[name], seed, har_cols).fit(tr[use], tr[target]), use)
-        # quantile bands with the tuned LightGBM settings, shifted on inner validation (split conformal)
-        lgb_p = params.get("lightgbm", {})
-        qmodels = {a: quantile_model(a, lgb_p, seed).fit(tr[cols], tr[target]) for a in QUANTILES}
-        shift = {}
-        for a in QUANTILES:
-            resid = va[target].to_numpy() - qmodels[a].predict(va[cols])
-            shift[a] = float(np.quantile(resid, a))  # empirical a-quantile of residuals -> coverage a on val
+        params, fitted = _fit_models(names, tr, va, target, cols, har_cols, n_trials, seed)
+        qmodels, shift = _quantile_band(tr, va, target, cols, params.get("lightgbm", {}), seed)
         meta[wname] = {
             "features": cols,
             "n_survivors": sel["n_survivors"],
@@ -315,40 +367,14 @@ def run_price_target(
             "quantile_shift": shift,
         }
         y, c = win[target], close.reindex(win.index)
-        base = baseline_preds(data, tr, win, target, bar_hours)
         cand = {
-            **{f"baseline:{k}": v for k, v in base.items()},
+            **{f"baseline:{k}": v for k, v in baseline_preds(data, tr, win, target).items()},
             **{n: m.predict(win[use]) for n, (m, use) in fitted.items()},
         }
-        ref_name = "baseline:zero" if target == "ret_5d" else f"baseline:rolling_mean_{BASELINE_WINDOW}"
-        for name, pred in cand.items():
-            row = {
-                "window": wname,
-                "target": target,
-                "model": name,
-                "kind": "baseline" if name.startswith("baseline") else "model",
-                "n_window": len(win),
-                "n_features": len(cols),
-                **point_scores(y, pred, c),
-            }
-            if not name.startswith("baseline"):
-                row["mae_pvalue_vs_ref"] = block_bootstrap_mae_pvalue(y, pred, cand[ref_name], block)
-            rows.append(row)
         qraw = {a: qmodels[a].predict(win[cols]) for a in QUANTILES}
         qcal = {a: qraw[a] + shift[a] for a in QUANTILES}
-        for variant, q in (("raw", qraw), ("cal", qcal)):
-            rows.append(
-                {
-                    "window": wname,
-                    "target": target,
-                    "model": f"lgbm_quantile_{variant}",
-                    "kind": "quantile",
-                    "n_window": len(win),
-                    "n_features": len(cols),
-                    **point_scores(y, q[0.5], c),
-                    **band_scores(target, y, q),
-                }
-            )
+        window_rows = _score_rows(wname, target, y, c, cand, ref_name, qraw, qcal, len(cols), block)
+        rows += window_rows
         pdf = pd.DataFrame(
             {
                 "y": y,
@@ -361,19 +387,13 @@ def run_price_target(
         pdf["window"], pdf["target"] = wname, target
         preds.append(pdf)
         if quarterly:
-            qrows += quarterly_scores(data, close, target, cols, params, shift, bar_hours, start, end, wname, h, seed)
+            qrows += quarterly_scores(data, target, cols, params, shift, start, end, wname, h, seed)
         if log:
-            best = min((r for r in rows if r["window"] == wname and r["kind"] == "model"), key=lambda r: r["mae"])
-            ref = next(r for r in rows if r["window"] == wname and r["model"] == ref_name)
-            cal = next(r for r in rows if r["window"] == wname and r["model"] == "lgbm_quantile_cal")
-            log(
-                f"{target} window {wname}: done ({len(cols)} features; best MAE {best['mae']:.5f} {best['model']} vs "
-                f"{ref_name} {ref['mae']:.5f}; band coverage {cal['coverage_10_90']:.3f})"
-            )
+            log(f"{target} window {wname}: done {_window_summary(window_rows, ref_name, len(cols))}")
     return pd.DataFrame(rows), pd.DataFrame(qrows), pd.concat(preds), meta
 
 
-def baseline_preds(data, tr, win, target, bar_hours) -> dict[str, np.ndarray]:
+def baseline_preds(data, tr, win, target) -> dict[str, np.ndarray]:
     """Naive forecasts using only information at close[t] (and train means)."""
     if target == "ret_5d":
         return {"zero": np.zeros(len(win)), "drift": np.full(len(win), tr[target].mean())}
@@ -386,7 +406,7 @@ def baseline_preds(data, tr, win, target, bar_hours) -> dict[str, np.ndarray]:
     }
 
 
-def quarterly_scores(data, close, target, cols, params, shift, bar_hours, start, end, wname, h, seed) -> list[dict]:
+def quarterly_scores(data, target, cols, params, shift, start, end, wname, h, seed) -> list[dict]:
     """Refit LightGBM (mean + quantiles, window settings) before each quarter and score that quarter."""
     out = []
     edges = list(pd.date_range(start, end, freq="QS", tz="UTC"))
@@ -404,7 +424,7 @@ def quarterly_scores(data, close, target, cols, params, shift, bar_hours, start,
             for a in (0.1, 0.9)
         }
         y = q[target].to_numpy()
-        base = baseline_preds(data, tr, q, target, bar_hours)
+        base = baseline_preds(data, tr, q, target)
         ref = base["zero"] if target == "ret_5d" else base[f"rolling_mean_{BASELINE_WINDOW}"]
         pred = m.predict(q[cols])
         out.append(

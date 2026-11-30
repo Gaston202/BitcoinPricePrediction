@@ -293,6 +293,14 @@ def tune_models(names, X_tr, y_tr, X_val, y_val, intraday: bool, n_trials: int, 
     return {n: models[n] for n in names}, params
 
 
+def _prediction_frame(cal_p, cal_pred, y, fwd, classes, wname: str, mname: str, target: str) -> pd.DataFrame:
+    """One model's calibrated test-window probabilities, with the truth, for the saved predictions file."""
+    pdf = pd.DataFrame(cal_p, index=y.index, columns=[f"p_{int(c)}" for c in classes])
+    pdf["y"], pdf["fwd"], pdf["window"], pdf["model"], pdf["target"] = y, fwd, wname, mname, target
+    pdf["cal_pred"] = cal_pred
+    return pdf
+
+
 def run_target(
     features: pd.DataFrame,
     builder: TargetBuilder,
@@ -331,25 +339,12 @@ def run_target(
         fwd, lr = builder.fwd.reindex(win.index), last_ret.reindex(win.index)
         base = baselines(y_win, fwd, lr, classes, shift=h)
         base_cols = {k2: v for k2, v in base.items() if not k2.endswith("_pred")}
+        head = {"target": target, "k": k, "n_features": len(cols), "n_window": len(win)}
         for mname, model in models.items():
             fitted, calibrated, w = fit_calibrated(model, tr[cols], y_tr, va[cols], y_va, classes)
             row, cal_p, cal_pred = score_split(fitted, calibrated, w, win[cols], y_win, fwd, base, classes, block)
-            rows.append(
-                {
-                    "window": wname,
-                    "model": mname,
-                    "target": target,
-                    "k": k,
-                    "n_features": len(cols),
-                    "n_window": len(win),
-                    **row,
-                    **base_cols,
-                }
-            )
-            pdf = pd.DataFrame(cal_p, index=win.index, columns=[f"p_{int(c)}" for c in classes])
-            pdf["y"], pdf["fwd"], pdf["window"], pdf["model"], pdf["target"] = y_win, fwd, wname, mname, target
-            pdf["cal_pred"] = cal_pred
-            preds.append(pdf)
+            rows.append({"window": wname, "model": mname, **head, **row, **base_cols})
+            preds.append(_prediction_frame(cal_p, cal_pred, y_win, fwd, classes, wname, mname, target))
             if quarterly:
                 qrows += quarterly_scores(features, builder, target, k, cols, model, start, end, classes, wname, mname)
         if log:

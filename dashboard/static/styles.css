@@ -185,7 +185,7 @@ main.wrap { padding-top: var(--s3); padding-bottom: var(--s6); }
   background: var(--surface); border: var(--border-w) solid var(--border); white-space: nowrap;
 }
 .btn:hover { background: var(--surface-2); }
-.btn:disabled { opacity: 0.5; cursor: default; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .icon-btn {
   display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
@@ -214,6 +214,9 @@ main.wrap { padding-top: var(--s3); padding-bottom: var(--s6); }
 .dot.ok { background: var(--good-dot); }
 .dot.stale { background: var(--stale-dot); }
 .dot.err { background: var(--bad-dot); }
+.dot.off { background: var(--ink-muted); }
+.section-error { grid-column: 1 / -1; color: var(--bad); margin: 0 0 var(--s2); }
+button.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .dot.busy { background: var(--accent); animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: 0.3; } }
 .popover {
@@ -289,6 +292,14 @@ main.wrap { padding-top: var(--s3); padding-bottom: var(--s6); }
 .chart { position: relative; height: var(--chart-h); }
 .chart.tall { height: var(--chart-h-tall); }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); text-align: center; padding: var(--s3); }
+/* A light hint over a chart that already shows data: top centre, never hiding the line. */
+.chart-hint {
+  position: absolute; top: var(--s1); left: 50%; transform: translateX(-50%); margin: 0; pointer-events: none;
+  padding: var(--s-half) var(--s2); border-radius: 999px; font-size: var(--fs-sm); color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 85%, transparent); border: var(--border-w) solid var(--border);
+  white-space: nowrap; max-width: calc(100% - 2 * var(--s2)); overflow: hidden; text-overflow: ellipsis;
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---- tables: right-aligned tabular numbers, at most five columns */
 .table-wrap { overflow-x: auto; }
@@ -355,7 +366,11 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .checks label { display: inline-flex; align-items: center; gap: var(--s-half); }
 .checks input { accent-color: var(--accent); }
 
-.run-status { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+/* One small muted line under the controls: the session's state, then its progress. */
+.run-status { display: flex; align-items: center; gap: var(--s1) var(--s2); flex-wrap: wrap; width: 100%; font-size: var(--fs-sm); color: var(--ink-2); }
+.notes:empty { display: none; }
+.notes { width: 100%; }
+.segmented input:disabled + label { opacity: 0.45; cursor: not-allowed; }
 .run-pill { padding: 0 var(--s1); border-radius: var(--s-half); font-size: var(--fs-sm); font-weight: 600; background: var(--surface-2); border: var(--border-w) solid var(--border); }
 .run-pill.running { color: var(--accent-ink); border-color: var(--accent); }
 .run-pill.error { color: var(--bad); border-color: var(--bad); }
@@ -399,19 +414,3 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .plain-list { margin: 0; padding-left: var(--s2); font-size: var(--fs-sm); color: var(--ink-2); }
 @media (max-width: 900px) { .pipeline { grid-template-columns: 1fr; } }
 
-/* ---- figures */
-.figure-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
-.figure-grid.key { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.figure { margin: 0; display: flex; flex-direction: column; gap: var(--s1); cursor: zoom-in; }
-.figure img {
-  width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: var(--radius);
-  background: #ffffff; border: var(--border-w) solid var(--border);
-}
-.figure figcaption { font-size: var(--fs-sm); color: var(--ink); }
-.figure .file { display: block; color: var(--ink-muted); font-family: var(--mono); font-size: var(--fs-sm); }
-@media (max-width: 900px) { .figure-grid, .figure-grid.key { grid-template-columns: 1fr; } }
-.lightbox {
-  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--s2); padding: var(--s4); background: rgba(0, 0, 0, 0.85); cursor: zoom-out; color: #f0efec;
-}
-.lightbox img { max-width: 100%; max-height: 85vh; background: #ffffff; border-radius: var(--radius); }

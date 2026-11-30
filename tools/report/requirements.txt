@@ -1,0 +1,6 @@
+# The report, slide and guide builders only (not the app, not the research): versions they were run with.
+python-docx==1.2.0
+python-pptx==1.0.2
+reportlab==5.1.2
+pypdf==7.2.0
+pillow==13.0.0

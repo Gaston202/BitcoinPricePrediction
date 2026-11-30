@@ -30,6 +30,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.svm import SVC
 
+from src.atomic import atomic_path
 from src.evaluation.baselines import macro_f1
 from src.features.selection import load_selected_features
 
@@ -272,7 +273,8 @@ def save_model_choice(choice: dict, path: Path = MODEL_CHOICE_PATH) -> None:
     `choice` = {"model": name, "feature_set": tag, "params": {...}, "members": {member: params}}.
     `members` is only used by the ensembles (each member's tuned hyperparameters).
     """
-    path.write_text(json.dumps(choice, indent=2, sort_keys=True), encoding="utf-8")
+    with atomic_path(path) as tmp:
+        tmp.write_text(json.dumps(choice, indent=2, sort_keys=True), encoding="utf-8")
 
 
 def load_model_choice(path: Path = MODEL_CHOICE_PATH) -> dict:

@@ -104,7 +104,7 @@ Your browser opens at **http://127.0.0.1:8000** (stop the server with `Ctrl+C`).
 | Offline (no background sync) | `python -m dashboard --no-sync` |
 | Reachable from your network | `python -m dashboard --host 0.0.0.0` |
 | Projector / presentation | open `http://127.0.0.1:8000/?size=large` (or press **Projector**); add `&theme=light` for a bright room |
-| Open a tab directly | `http://127.0.0.1:8000/#trading`, `#figures` |
+| Open a tab directly | `http://127.0.0.1:8000/#trading` (`#overview` is the default) |
 
 If Binance is unreachable the dashboard keeps running on the stored data: the header says so, and **Replay** works
 offline. Only **Live** mode needs the network.
@@ -123,15 +123,17 @@ In the dashboard:
 3. **Agent trading** - choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
      the last 30-365 days, or the unseen test window.
-   - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles.
+   - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles. Local only:
+     where `BTC_ALLOW_SYNC=0` (the Render demo) the Live button is disabled and says so on hover.
+
+   Before you press Start, the chart already shows the stored price of the chosen candle size and period, and the
+   stats show the starting wallet and the current Bitcoin price.
 
    **More settings** holds the speed, starting wallet, risk profile, debate and risk rounds, and which analysts
    take part. You see the wallet against buy-and-hold, the price with every buy/sell and the active stop-loss, and
    the decisions, newest first: open one to see its **full pipeline** (analysts → bull/bear debate → trader →
    risk team → portfolio manager). By default the list shows trades and rating changes; **Every candle** shows
    all. Below: the bull/bear balance, the wallet chart, and under Details the BTC share and the analysts' hit rates.
-4. **Report figures** - the four key figures of the slides, then every figure the notebooks export, by phase,
-   with a one-line caption. Click one to enlarge it.
 
 Models for the quant analyst are trained on first use (a few seconds) and cached in `models/`.
 This is **paper trading only** - no real money, no real orders.
@@ -155,7 +157,11 @@ print(graph.summary()["pnl_pct"], graph.last_state.plan.rationale)
 python -m pytest            # whole suite
 python -m pytest -q tests/test_agents.py tests/test_update.py tests/test_dashboard.py   # agents, data sync, dashboard
 python -m pytest -q tests/test_news.py tests/test_portfolio.py                          # news, LLM scorer, evaluation
+python -m playwright install chromium   # once, for the browser tests below
+python -m pytest -q -m browser          # the dashboard in headless Chromium: every tab renders, no console errors
 ```
+
+Without Chromium the browser tests are skipped, not failed. CI runs them in their own job.
 
 The tests never call Binance, Hacker News or OpenRouter (the network is faked), so they pass offline. GitHub runs
 them on every push (`.github/workflows/tests.yml`). On macOS/Linux, `make test` does the same.
@@ -188,6 +194,17 @@ Get-ChildItem notebooks\0*.ipynb | ForEach-Object { jupyter nbconvert --to noteb
 ```
 
 Git Bash: `for nb in notebooks/0*.ipynb; do jupyter nbconvert --to notebook --execute --inplace "$nb"; done`
+
+### 10a. The slim prediction files that notebooks 05 and 06 read
+
+The experiments save every out-of-sample prediction locally (`*_predictions.parquet`, about 36 MB, gitignored).
+Two scripts cut them down to the committed files the notebooks read. Rerun them only after rerunning an
+experiment:
+
+| Script | Needs (local, from the experiment) | Writes (committed) | Read by |
+|---|---|---|---|
+| `python scripts/add_reversal_baseline.py` | `reports/results/multi_horizon/<h>_<target>_predictions.parquet` (`run_multi_horizon_experiment.py`) | `multi_horizon/predictions_slim.parquet` (selected models, with the hard predictions), plus the reversal-baseline columns of `*_wf.csv` / `*_ranking.csv` | `06_evaluation.ipynb` |
+| `python scripts/slim_price_predictions.py` | `reports/results/price_targets/<h>_{high,low}_next_predictions.parquet` (`run_price_targets_experiment.py`) | `price_targets/predictions_slim.parquet` (1h/4h high/low point forecasts and 10/50/90% bands) | `05_modeling.ipynb` |
 
 ## 10b. News sentiment and the agent evaluation
 
@@ -277,8 +294,8 @@ Do this only after you agree to make the dashboard public.
    plan in Frankfurt.
 6. Click **Apply** (or **Deploy Blueprint**). The first build takes 2–3 minutes; follow it under **Events** and
    **Logs**.
-7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check the three tabs: the Overview
-   verdict, a 4-hour Replay on **Agent trading**, and **Report figures**.
+7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check both tabs: the Overview
+   verdict and a 4-hour Replay on **Agent trading**.
 8. To deploy a later commit: the service → **Manual Deploy** → **Deploy latest commit**.
 
 Environment variables (all optional: the Blueprint sets the first two, and nothing is secret):
@@ -352,7 +369,9 @@ is unaffected.
 | `python` is not recognized | Install Python with **Add to PATH**, or use `py -3` |
 | pip crashes with `ImportError ... pip._internal` | The `.venv` is damaged (often by OneDrive): delete it and redo steps 3-4 |
 | `No module named fastapi` / `lightgbm` / `pytest` | Activate `.venv`, then `python -m pip install -r requirements-dev.txt` |
-| Header says "Sync failed" | No internet / firewall / VPN blocks Binance; the agents keep working on stored data |
+| Header dot is red, "Last sync failed ..." | No internet / firewall / VPN blocks Binance; the agents keep working on stored data |
+| Header says "Snapshot data · live sync off" (grey dot) | Not an error: the server runs with `--no-sync` or `BTC_SYNC=0` (as on Render) |
+| Header says "Restart the server" / Overview sections empty | The code changed (`git pull`, branch switch, a new `.venv`) after `python -m dashboard` started: stop it with Ctrl+C and start it again |
 | Sentiment analyst always abstains | Its data comes from the sync - press **Sync now** with internet access |
 | `Address already in use` | Another program uses port 8000: `python -m dashboard --port 8080` |
 | A notebook can't find `src` | Start Jupyter from the project root, not inside `notebooks/` |

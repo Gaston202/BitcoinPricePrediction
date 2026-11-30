@@ -10,10 +10,24 @@ The research manager then rates the net conviction on TradingAgents' 5-tier scal
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from src.agents.analysts import RSI_OVERBOUGHT, RSI_OVERSOLD, TURBULENT_VOL_RATIO
 from src.agents.state import AnalystReport, DebateTurn, Evidence, ResearchPlan
 
 # (tag of the attacked argument, condition on the market, discount, how the attacker says it)
-BEAR_REBUTTALS = [
+Rebuttal = tuple[str, Callable[[dict], bool], float, str]
+# Both sides answer the quant analyst the same way: its edge is real but small.
+MODEL_REBUTTAL: Rebuttal = (
+    "model",
+    lambda m: True,
+    0.8,
+    "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly.",
+)
+# Total evidence weight at which the conviction is no longer damped for thin evidence.
+FULL_CONVICTION_WEIGHT = 0.8
+
+BEAR_REBUTTALS: list[Rebuttal] = [
     (
         "oversold",
         lambda m: m["downtrend"],
@@ -33,16 +47,11 @@ BEAR_REBUTTALS = [
         "The uptrend is real but already overbought - late entries carry poor reward/risk.",
     ),
     ("flow_up", lambda m: m["downtrend"], 0.7, "Buy pressure inside a downtrend is usually short covering."),
-    (
-        "model",
-        lambda m: True,
-        0.8,
-        "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly.",
-    ),
+    MODEL_REBUTTAL,
     ("news_up", lambda m: m["overbought"], 0.6, "Good news into an overbought market is usually already priced in."),
     ("*", lambda m: m["turbulent"], 0.8, "Volatility is elevated, so every bullish signal is noisier than usual."),
 ]
-BULL_REBUTTALS = [
+BULL_REBUTTALS: list[Rebuttal] = [
     (
         "overbought",
         lambda m: m["uptrend"],
@@ -63,19 +72,16 @@ BULL_REBUTTALS = [
     ),
     ("flow_down", lambda m: m["uptrend"], 0.7, "Sell pressure inside an uptrend is profit taking, not distribution."),
     ("crowded_long", lambda m: m["uptrend"], 0.7, "Crowded longs matter less while the trend keeps pushing up."),
-    (
-        "model",
-        lambda m: True,
-        0.8,
-        "The ML model's edge is thin (AUC ~0.55 in the project's walk-forward) - weigh it lightly.",
-    ),
+    MODEL_REBUTTAL,
     ("news_down", lambda m: m["oversold"], 0.6, "Bad news after a sell-off this deep is usually already priced in."),
     ("*", lambda m: m["turbulent"], 0.8, "Volatility is elevated, so every bearish signal is noisier than usual."),
 ]
 
 
 def market_conditions(row: dict) -> dict:
-    def val(k, default=float("nan")):
+    """The market facts the rebuttal rules test; a missing value counts as neutral."""
+
+    def val(k: str, default: float = float("nan")) -> float:
         v = row.get(k)
         return default if v is None else v
 
@@ -84,9 +90,9 @@ def market_conditions(row: dict) -> dict:
     return {
         "uptrend": e20 > e50,
         "downtrend": e20 < e50,
-        "overbought": rsi > 70 or val("bb_pct_b", 0.5) > 1,
-        "oversold": rsi < 30 or val("bb_pct_b", 0.5) < 0,
-        "turbulent": val("vol_ratio", 1) > 1.5,
+        "overbought": rsi > RSI_OVERBOUGHT or val("bb_pct_b", 0.5) > 1,
+        "oversold": rsi < RSI_OVERSOLD or val("bb_pct_b", 0.5) < 0,
+        "turbulent": val("vol_ratio", 1) > TURBULENT_VOL_RATIO,
         "volume_confirms_up": vz > 1 and cd > 0,
         "volume_confirms_down": vz > 1 and cd < 0,
     }
@@ -105,8 +111,13 @@ def _strength(items: list[tuple[Evidence, float]]) -> float:
     return sum(e.weight * w for e, w in items)
 
 
-def _rebut(attacker: str, items: list[tuple[Evidence, float]], rules, market: dict, used: set) -> str:
-    candidates = sorted((x for x in items if id(x[0]) not in used), key=lambda x: -x[0].weight * x[1])
+def _heaviest_first(items) -> list[tuple[Evidence, float]]:
+    return sorted(items, key=lambda x: -x[0].weight * x[1])
+
+
+def _rebut(items: list[tuple[Evidence, float]], rules: list[Rebuttal], market: dict, used: set) -> str:
+    """Attack the heaviest argument not rebutted yet; it is discounted only if a rule applies to this market."""
+    candidates = _heaviest_first(x for x in items if id(x[0]) not in used)
     for ev, _w in candidates:
         for tag, cond, discount, line in rules:
             if (tag == ev.tag or tag == "*") and cond(market):
@@ -138,10 +149,10 @@ def run_debate(reports: list[AnalystReport], row: dict, max_rounds: int, thresho
     bulls, bears = _weighted(reports, 1), _weighted(reports, -1)
     debate: list[DebateTurn] = []
 
-    def opening(items, side):
+    def opening(items: list[tuple[Evidence, float]], side: str) -> str:
         if not items:
             return f"{side}: no supporting evidence from the analysts."
-        top = sorted(items, key=lambda x: -x[0].weight * x[1])[:3]
+        top = _heaviest_first(items)[:3]
         pts = "; ".join(f"{e.text} [{e.analyst}]" for e, _ in top)
         return f"{len(items)} supporting signal(s), total weight {_strength(items):.2f}. Key points: {pts}."
 
@@ -149,13 +160,13 @@ def run_debate(reports: list[AnalystReport], row: dict, max_rounds: int, thresho
     debate.append(DebateTurn("Bear Researcher", 1, opening(bears, "Bear")))
     used_bull, used_bear = set(), set()
     for rnd in range(2, max_rounds + 1):
-        debate.append(DebateTurn("Bull Researcher", rnd, _rebut("bull", bears, BULL_REBUTTALS, market, used_bear)))
-        debate.append(DebateTurn("Bear Researcher", rnd, _rebut("bear", bulls, BEAR_REBUTTALS, market, used_bull)))
+        debate.append(DebateTurn("Bull Researcher", rnd, _rebut(bears, BULL_REBUTTALS, market, used_bear)))
+        debate.append(DebateTurn("Bear Researcher", rnd, _rebut(bulls, BEAR_REBUTTALS, market, used_bull)))
 
     bull_s, bear_s = _strength(bulls), _strength(bears)
     total = bull_s + bear_s
     # Net conviction: direction from the balance, magnitude damped when there is little evidence.
-    conviction = 0.0 if total == 0 else (bull_s - bear_s) / total * min(1.0, total / 0.8)
+    conviction = 0.0 if total == 0 else (bull_s - bear_s) / total * min(1.0, total / FULL_CONVICTION_WEIGHT)
     rating = rate(conviction, thresholds)
     winner = "bull" if bull_s > bear_s else "bear" if bear_s > bull_s else "neither"
     rationale = (

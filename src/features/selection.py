@@ -25,6 +25,8 @@ from sklearn.feature_selection import f_classif, mutual_info_classif
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.atomic import atomic_path
+
 MAX_VALUE_SHARE = 0.95
 MIN_STD = 1e-8
 ANOVA_ALPHA = 0.05
@@ -177,7 +179,8 @@ def pca_transform(pipeline: Pipeline, X: pd.DataFrame) -> pd.DataFrame:
 
 
 def save_manifest(manifest: dict, path: Path = MANIFEST_PATH) -> None:
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    with atomic_path(path) as tmp:
+        tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def load_selected_features(path: Path = MANIFEST_PATH) -> list[str]:

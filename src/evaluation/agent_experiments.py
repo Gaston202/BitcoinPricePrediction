@@ -24,6 +24,7 @@ import pandas as pd
 
 from src import config
 from src.agents.config import INTERVAL_PRESETS
+from src.atomic import atomic_path
 from src.evaluation.agent_backtest import (
     DEVELOPMENT,
     INTERVALS,
@@ -102,17 +103,18 @@ def select_team(data: MarketData, intervals=INTERVALS, teams=None) -> tuple[pd.D
 
 def save_selection(chosen: dict, presets: dict) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    SELECTION_FILE.write_text(
-        json.dumps(
-            {
-                "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
-                "rule": "highest Sharpe on the development period",
-                "team": chosen,
-                "presets": presets,
-            },
-            indent=2,
+    with atomic_path(SELECTION_FILE) as tmp:
+        tmp.write_text(
+            json.dumps(
+                {
+                    "chosen_on": f"{DEVELOPMENT[0]:%Y-%m-%d} -> {DEVELOPMENT[1]:%Y-%m-%d} (development period)",
+                    "rule": "highest Sharpe on the development period",
+                    "team": chosen,
+                    "presets": presets,
+                },
+                indent=2,
+            )
         )
-    )
 
 
 def load_selection() -> dict:
@@ -120,6 +122,10 @@ def load_selection() -> dict:
 
 
 # --------------------------------------------------------------------------- 3. evaluation
+# The selected agent's Sharpe ratio is tested against each of these (in this order in sharpe_tests.csv).
+SHARPE_TEST_RIVALS = ("buy_and_hold", "sma200_filter", "ema20_50_cross", "static_50", "cash", "agent:core")
+
+
 def evaluate(
     data: MarketData, chosen: dict, intervals=INTERVALS, windows=tuple(WINDOWS), teams=None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -127,54 +133,23 @@ def evaluate(
     teams = teams or available_teams()
     metrics, tests, curves = [], [], []
     for iv, win in itertools.product(intervals, windows):
-        sample = WINDOWS[win][2]
+        where = {"interval": iv, "window": win, "sample": WINDOWS[win][2]}
+        seg = _segment(data, iv, win, "core")
+        agents = ((f"agent:{team}", run_agent(_segment(data, iv, win, team), iv, team)[1]) for team in teams)
+        baselines = ((base, run_baseline(base, seg, iv)) for base in STRATEGIES)
         returns = {}
-        for team in teams:
-            seg = _segment(data, iv, win, team)
-            _, sim = run_agent(seg, iv, team)
-            name = f"agent:{team}"
-            metrics.append(
-                {
-                    "interval": iv,
-                    "window": win,
-                    "sample": sample,
-                    "strategy": name,
-                    "selected": team == chosen.get(iv),
-                    **performance(sim, iv),
-                }
-            )
+        for name, sim in itertools.chain(agents, baselines):  # lazily: one simulation in memory at a time
+            if sim is None:  # a baseline that needs a column this candle size lacks
+                continue
+            selected = name == f"agent:{chosen.get(iv)}"
+            metrics.append({**where, "strategy": name, "selected": selected, **performance(sim, iv)})
             returns[name] = bar_returns(sim["equity"])
             curves.append(sim["equity"].rename("equity").to_frame().assign(interval=iv, window=win, strategy=name))
-        seg = _segment(data, iv, win, "core")
-        for base in STRATEGIES:
-            sim = run_baseline(base, seg, iv)
-            if sim is None:
-                continue
-            metrics.append(
-                {
-                    "interval": iv,
-                    "window": win,
-                    "sample": sample,
-                    "strategy": base,
-                    "selected": False,
-                    **performance(sim, iv),
-                }
-            )
-            returns[base] = bar_returns(sim["equity"])
-            curves.append(sim["equity"].rename("equity").to_frame().assign(interval=iv, window=win, strategy=base))
         agent = f"agent:{chosen.get(iv, 'core')}"
-        for other in ("buy_and_hold", "sma200_filter", "ema20_50_cross", "static_50", "cash", "agent:core"):
+        for other in SHARPE_TEST_RIVALS:
             if other in returns and other != agent:
-                tests.append(
-                    {
-                        "interval": iv,
-                        "window": win,
-                        "sample": sample,
-                        "agent": agent,
-                        "versus": other,
-                        **sharpe_difference_test(returns[agent], returns[other], iv),
-                    }
-                )
+                test = sharpe_difference_test(returns[agent], returns[other], iv)
+                tests.append({**where, "agent": agent, "versus": other, **test})
     curves_df = pd.concat(curves).rename_axis("timestamp").reset_index()
     return pd.DataFrame(metrics), pd.DataFrame(tests), curves_df
 
@@ -381,9 +356,11 @@ def save(df: pd.DataFrame, name: str) -> Path:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     path = RESULTS_DIR / name
     if name.endswith(".parquet"):
-        df.to_parquet(path, index=False)
+        with atomic_path(path) as tmp:
+            df.to_parquet(tmp, index=False)
     else:
-        df.to_csv(path, index=False, float_format="%.6g")
+        with atomic_path(path) as tmp:
+            df.to_csv(tmp, index=False, float_format="%.6g")
     return path
 
 

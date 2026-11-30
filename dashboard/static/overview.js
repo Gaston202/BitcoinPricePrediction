@@ -30,22 +30,43 @@ function showOverviewError(msg) {
 }
 
 async function loadOverview() {
+  let d;
   try {
-    const d = await getJSON("/api/overview");
-    overviewFailures = 0;
-    if (d.status === "loading") return scheduleOverview(1500);
-    if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
-    overviewData = d;
-    $("#overviewLoading").hidden = true;
-    $("#overviewError").hidden = true;
-    $("#overviewBody").hidden = false;
-    renderOverview(d);
-    renderFigures(d.figures || []);
-    renderFreshness(d);
-  } catch (e) {
+    d = await getJSON("/api/overview");
+  } catch (e) {  // only a failed request lands here: a rendering bug must never pass for a network error
     overviewFailures += 1;
     if (overviewFailures >= 3) showOverviewError(`The dashboard server does not answer (${e.message}). Is python -m dashboard still running?`);
-    scheduleOverview(3000);
+    return scheduleOverview(3000);
+  }
+  overviewFailures = 0;
+  if (d.status === "loading") return scheduleOverview(1500);
+  if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
+  overviewData = d;
+  $("#overviewLoading").hidden = true;
+  $("#overviewError").hidden = true;
+  $("#overviewBody").hidden = false;
+  renderOverview(d);
+  renderSection("the data freshness", "#freshList", () => renderFreshness(d));
+}
+
+/* An error the server reported (its text is meant for the reader), as opposed to a bug in this page. */
+function serverError(message) {
+  return Object.assign(new Error(message), { server: true });
+}
+
+/* Render one section; if it fails, log why and say so in that section with a retry, so every other section
+   still renders and no box is left silently empty. */
+function renderSection(label, selector, render) {
+  const target = $(selector);
+  const host = target && (target.closest(".card") || target.parentElement);  // never inside a list or a grid
+  if (host) host.querySelectorAll(":scope > .section-error").forEach((el) => el.remove());
+  try {
+    render();
+  } catch (e) {
+    console.error(`Overview: could not render ${label}.`, e);
+    const reason = e && e.server ? ` (${String(e.message).slice(0, 160)})` : "";
+    if (host) host.insertAdjacentHTML("afterbegin", `<p class="section-error" role="alert">Couldn't load ${esc(label)}${esc(reason)} — `
+      + `<button type="button" class="link" data-retry>retry</button></p>`);
   }
 }
 
@@ -62,10 +83,11 @@ function renderNow(d) {
   $("#nowPriceTime").textContent = fmt.dateTime(data.last);
   $("#nowPrice").textContent = fmt.usd(data.last_price);
   $("#nowChange").textContent = data.change_24h_pct == null ? "" : `${fmt.pct(data.change_24h_pct)} in 24 hours`;
-  if (!now) {
-    $("#nowAgent").textContent = "Agent";
-    $("#nowPosition").textContent = "Not enough data";
-    $("#nowWhy").textContent = "";
+  if (!now) {  // say what is missing: an older server sends no "now" at all
+    $("#nowAgent").textContent = "Agent now · 4-hour candles";
+    $("#nowPosition").textContent = "No current view";
+    $("#nowWhy").textContent = "Missing: " + (d.now_missing
+      || ("now" in d ? "the server sent no reason" : "this server runs older code than the page: restart it"));
     return;
   }
   const tip = `Code name: ${now.team}. Decided at the close of the ${fmt.dateTime(now.time)} candle.`;
@@ -87,10 +109,11 @@ function verdictCard(r) {
 function renderVerdict(ev) {
   const rows = ev.verdict || [];
   $("#criterionInfo").innerHTML = info(TIPS.criterion, "Business criterion");
+  $("#headline").textContent = $("#headlineDetail").textContent = $("#verdicts").innerHTML = "";
+  if (ev.error) throw serverError(ev.error);  // the server could not read the results: shown as a section error
   if (!rows.length) {
-    $("#headline").textContent = ev.error ? "The evaluation results could not be read." : "No evaluation results yet.";
-    $("#headlineDetail").textContent = ev.error || "Run python scripts/run_agent_evaluation.py all.";
-    $("#verdicts").innerHTML = "";
+    $("#headline").textContent = "No evaluation results yet.";
+    $("#headlineDetail").textContent = "Run python scripts/run_agent_evaluation.py all.";
     return;
   }
   $("#headline").textContent = ev.headline.title;
@@ -104,12 +127,29 @@ const COMPARE = {
   drawdown: { agent: "agent_max_dd", bh: "bh_max_dd", sma: "sma_max_dd", format: (v) => fmt.frac(v, 0, false) },
 };
 
+/* The candle size, and under the one that passes the criterion "✓ passes": in words, not by colour alone. */
+function compareCategory(r) {
+  return r.passed ? [CANDLE[r.interval], "✓ passes"] : CANDLE[r.interval];
+}
+
+/* A series with no value at all (results written by an older evaluation) is named under its chart, not left out
+   silently: the legend would otherwise promise bars that never appear. */
+function missingNote(id, series) {
+  const missing = series.filter((s) => s.data.every((v) => v === null || v === undefined)).map((s) => s.label);
+  const note = $(`#${id}Missing`);
+  note.hidden = !missing.length;
+  note.textContent = missing.length ? `No ${missing.join(" or ")} values in the results files: rerun make agent.` : "";
+}
+
 function renderCompareCharts(rows) {
   const c = palette();
-  const categories = rows.map((r) => CANDLE[r.interval]);
-  const series = (metric) => SERIES.map((s) => ({ label: s.label, color: c[s.color], dashed: s.dashed, data: rows.map((r) => r[COMPARE[metric][s.key]]) }));
-  groupedBars("sharpeBars", categories, series("sharpe"), COMPARE.sharpe.format);
-  groupedBars("drawdownBars", categories, series("drawdown"), COMPARE.drawdown.format, { max: 0 });
+  const categories = rows.map(compareCategory);
+  const series = (metric) => SERIES.map((s) => ({ label: s.label, color: c[s.color], dashed: s.dashed, data: rows.map((r) => r[COMPARE[metric][s.key]] ?? null) }));
+  for (const [id, metric, opts] of [["sharpeBars", "sharpe", {}], ["drawdownBars", "drawdown", { max: 0 }]]) {
+    const s = series(metric);
+    groupedBars(id, categories, s, COMPARE[metric].format, opts);
+    missingNote(id, s);
+  }
 }
 
 function renderCompareTable(rows) {
@@ -183,7 +223,8 @@ function renderReplays(d) {
 function renderAnalystsNow(d) {
   const state = d.agent_now;
   $("#analystsSub").textContent = state ? `4-hour agent · ${fmt.dateTime(state.timestamp)}` : "";
-  $("#analystsNow").innerHTML = state ? state.reports.map(analystRow).join("") : `<p class="secondary">Not enough data.</p>`;
+  $("#analystsNow").innerHTML = state ? state.reports.map(analystRow).join("")
+    : `<p class="secondary">No current view: ${esc(d.now_missing || "the server sent none")}.</p>`;
 }
 
 function renderPriceHistory(d) {
@@ -215,16 +256,16 @@ function renderFearGreed(d) {
 
 function renderOverview(d) {
   const ev = d.evaluation || {};
-  renderNow(d);
-  renderVerdict(ev);
-  renderCompare(ev);
-  renderFullTable(ev);
-  renderForward(ev);
-  renderTestWallet(ev);
-  renderReplays(d);
-  renderAnalystsNow(d);
-  renderPriceHistory(d);
-  renderFearGreed(d);
+  renderSection("the agent's current view", "#nowPosition", () => renderNow(d));
+  renderSection("the verdict", "#verdicts", () => renderVerdict(ev));
+  renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw serverError(ev.error); renderCompare(ev); });
+  renderSection("the full results", "#fullTable", () => renderFullTable(ev));
+  renderSection("the forward test", "#forwardTable", () => renderForward(ev));
+  renderSection("the test-window wallets", "#testWallet", () => renderTestWallet(ev));
+  renderSection("the recent replays", "#replayTable", () => renderReplays(d));
+  renderSection("the analysts' views", "#analystsNow", () => renderAnalystsNow(d));
+  renderSection("the price history", "#priceHistory", () => renderPriceHistory(d));
+  renderSection("the Fear & Greed index", "#fearGreed", () => renderFearGreed(d));
 }
 
 /* ------------------------------------------------------------------ analyst row (also used by the pipeline) */

@@ -24,6 +24,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.atomic import atomic_path  # noqa: E402
 from src.modeling.multi_horizon import (  # noqa: E402
     BOOT_BLOCK,
     WEIGHT_GRID,
@@ -108,13 +109,16 @@ def main() -> None:
                     s["cal_pred"], s["horizon"] = pred.astype("int8"), h
                     slim.append(s)
             wf = pd.concat([wf.drop(columns=[c for c in extra[0] if c in wf]), pd.DataFrame(extra)], axis=1)
-            wf.to_csv(RES / f"{h}_{t}_wf.csv", index=False)
+            with atomic_path(RES / f"{h}_{t}_wf.csv") as tmp:
+                wf.to_csv(tmp, index=False)
             ranking = pd.concat({v: rank_models(wf, v) for v in ("cal", "raw")}, names=["variant"])
-            ranking.to_csv(RES / f"{h}_{t}_ranking.csv")
+            with atomic_path(RES / f"{h}_{t}_ranking.csv") as tmp:
+                ranking.to_csv(tmp)
             print(f"{h} {t}: {len(wf)} rows updated, {ambiguous} with >1 distinct recovered prediction", flush=True)
     out = pd.concat(slim)
     out.index.name = "open_time"
-    out.to_parquet(RES / "predictions_slim.parquet")
+    with atomic_path(RES / "predictions_slim.parquet") as tmp:
+        out.to_parquet(tmp)
     print(
         f"predictions_slim.parquet: {len(out)} rows, {(RES / 'predictions_slim.parquet').stat().st_size / 1e6:.1f} MB"
     )

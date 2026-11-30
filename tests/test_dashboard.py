@@ -2,6 +2,7 @@
 
 import os
 import time
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -89,7 +90,6 @@ def test_dashboard_api_smoke():
         assert set(ov["news"]) == {t["news_scorer"] for t in ov["teams"].values() if t["news_scorer"]}
         assert {row["team"] for row in ov["backtests"]} == {ov["teams"][iv]["team"] for iv in ov["teams"]}
         assert client.get("/api/agents/config").json()["news"]["4h"]["scorer"] == "lexicon"  # the 4h team's scorer
-        assert client.get(f"/figures/{ov['figures'][0]['file']}").status_code == 200
         assert "last_candle" in client.get("/api/data/status").json()
 
         r = client.post(
@@ -250,3 +250,146 @@ def test_a_session_stopped_while_waiting_to_prepare_loads_nothing(monkeypatch):
         waiting.stop()
     waiting.join(timeout=10)
     assert prepared == [] and waiting.snapshot()["status"] == "stopped"
+
+
+CHART_FIELDS = ("agent_sharpe", "bh_sharpe", "sma_sharpe", "agent_max_dd", "bh_max_dd", "sma_max_dd")
+
+
+def test_overview_has_the_verdict_and_chart_data_for_a_fresh_visitor():
+    # What the Overview's verdict cards and its Sharpe / worst-loss charts read, asked for by a page that has
+    # never started a session and sends no visitor id (a new jury member's first load).
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+
+    with TestClient(app) as client:
+        deadline = time.time() + 150
+        while (ov := client.get("/api/overview").json())["status"] == "loading" and time.time() < deadline:
+            time.sleep(0.5)
+        assert ov["status"] == "ready", ov
+        ev = ov["evaluation"]
+        assert "error" not in ev, ev.get("error")
+        assert [row["interval"] for row in ev["verdict"]] == ["1h", "4h", "1D"]
+        for row in ev["verdict"]:
+            assert row["headline"] and row["team_label"]
+            assert all(row[field] is not None for field in CHART_FIELDS), row
+        assert ev["headline"]["title"]
+        assert all(len(ev["test_curves_4h"][key]) > 10 for key in ("agent", "bh", "sma"))
+        assert ov["now"]["rating"] and ov["now"]["why"]
+
+
+def test_data_status_says_sync_is_off_and_the_code_is_current():
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+
+    with TestClient(app) as client:
+        st = client.get("/api/data/status").json()
+    assert st["auto_sync"] is False  # the page shows "live sync off", not an error
+    assert st["code_changed"] is False
+
+
+def test_the_code_fingerprint_changes_when_a_served_file_changes(tmp_path):
+    from dashboard.app import code_fingerprint
+
+    page = tmp_path / "overview.js"
+    page.write_text("old")
+    before = code_fingerprint((tmp_path,))
+    page.write_text("new page")
+    assert code_fingerprint((tmp_path,)) != before
+    (tmp_path / "notes.txt").write_text("not code")
+    assert code_fingerprint((tmp_path,)) == code_fingerprint((tmp_path,))
+
+
+def test_a_selected_team_the_code_no_longer_defines_falls_back_to_the_rules(monkeypatch):
+    from dashboard import results
+    from src.agents import overview
+
+    monkeypatch.setattr(
+        overview, "load_selection", lambda: {"team": {"4h": "hybrid_lexicon", "1D": "team_since_removed"}}
+    )
+    teams = results.default_teams(["4h", "1D"])
+    assert teams["4h"]["team"] == "hybrid_lexicon" and teams["4h"]["selected"] is True
+    assert teams["1D"]["team"] == overview.FALLBACK_TEAM and teams["1D"]["selected"] is False
+    assert overview.selected_teams(("1D",)) == {"1D": overview.FALLBACK_TEAM}
+
+
+def test_the_code_fingerprint_skips_a_file_that_vanishes_mid_walk(tmp_path):
+    from dashboard.app import code_fingerprint
+
+    (tmp_path / "kept.py").write_text("x = 1")
+    (tmp_path / "gone.py").symlink_to(tmp_path / "no_such_file.py")  # listed by the walk, fails on stat
+    assert [Path(p).name for p, *_ in code_fingerprint((tmp_path,))] == ["kept.py"]
+
+
+def test_an_unreadable_results_file_heals_on_the_next_request(monkeypatch):
+    from dashboard import app as dash
+
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("half-written metrics.csv")
+        return {"verdict": [{"interval": "4h"}]}
+
+    monkeypatch.setattr(dash, "evaluation_summary", flaky)
+    monkeypatch.setattr(dash, "_evaluation_cache", None)
+    assert "half-written" in dash._evaluation()["error"]  # an error is never cached
+    assert dash._evaluation()["verdict"] and dash._evaluation()["verdict"] and len(calls) == 2  # then cached
+
+
+def test_the_verdict_is_served_while_the_overview_is_still_building(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    monkeypatch.setattr(dash, "_overview", {"status": "loading"})
+    body = TestClient(dash.app).get("/api/overview").json()
+    assert body["status"] == "loading" and len(body["evaluation"]["verdict"]) == 3
+
+
+def test_market_history_gives_the_replay_period_and_the_latest_price():
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    client = TestClient(dash.app)
+    h = client.get("/api/market/history", params={"interval": "4h", "period": "30d"}).json()
+    assert h["interval"] == "4h" and 150 <= len(h["prices"]) <= dash.PREVIEW_POINTS
+    from src.data import update
+
+    assert h["last_price"] == float(update.load_latest("1h")["close"].dropna().iloc[-1])  # what the Overview shows
+    assert h["prices"][0]["price"] > 1000
+    live = client.get("/api/market/history", params={"mode": "live", "interval": "5m"}).json()
+    assert live["interval"] == "1h" and live["prices"]
+    assert client.get("/api/market/history", params={"period": "2y"}).status_code == 400
+    # A long period is thinned, and still ends on the newest stored close.
+    long = client.get("/api/market/history", params={"interval": "1h", "period": "test"}).json()
+    newest = update.load_latest("1h")["close"].dropna()
+    assert len(long["prices"]) <= dash.PREVIEW_POINTS + 1
+    assert pd.Timestamp(long["prices"][-1]["timestamp"]) == newest.index.max()
+
+
+def test_live_sessions_are_refused_where_sync_is_disabled(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dashboard import app as dash
+
+    monkeypatch.setattr(dash, "SYNC_ALLOWED", False)
+    client = TestClient(dash.app)
+    assert client.get("/api/agents/config").json()["live_allowed"] is False
+    r = client.post("/api/session/start", json={"mode": "live", "interval": "5m"})
+    assert r.status_code == 403 and "Replay" in r.json()["detail"]
+
+
+def test_with_sync_off_another_process_failed_sync_is_not_reported(monkeypatch):
+    from dashboard import app as dash
+    from src.data import update
+
+    before = (dash.STARTED_AT - pd.Timedelta("1h")).isoformat()
+    after = (dash.STARTED_AT + pd.Timedelta("1s")).isoformat()
+    old = update.SyncStatus(ok=False, error="certifi missing", last_attempt=before)
+    assert dash._own_failures_only(old).ok is True  # an old server's failure: not this server's error
+    mine = update.SyncStatus(ok=False, error="Binance unreachable", last_attempt=after)
+    assert dash._own_failures_only(mine).error == "Binance unreachable"  # its own "Sync now" failed

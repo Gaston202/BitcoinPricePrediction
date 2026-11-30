@@ -37,6 +37,7 @@ import pandas as pd
 import requests
 
 from src import config
+from src.atomic import atomic_path
 from src.data.news import load_headlines
 
 logger = logging.getLogger(__name__)
@@ -51,10 +52,20 @@ DAYS_PER_REQUEST = 14
 HEADLINES_PER_DAY = 20  # headlines come ranked by relevance, so these are the most relevant ones
 MAX_RETRIES = 5
 TIMEOUT = 120
+FIRST_RETRY_WAIT = 20.0  # seconds; doubles after every failed attempt
+RETRY_STATUSES = (200, 429, 500, 502, 503, 504)  # rate limits and upstream errors pass; a 200 can lack "choices"
+ERROR_CHARS = 300  # how much of an error body is kept in a message
+MAX_REASON_CHARS = 200
+MAX_ANSWER_TOKENS = 4000  # 14 days x a one-sentence reason fit with room to spare
+NOT_RATED, UNREADABLE = "not rated by the model", "unreadable model answer"  # stored as the reason: keep the text
+UNRATED_REASONS = (NOT_RATED, UNREADABLE)
+FULL_CONFIDENCE_HEADLINES = 10  # the lexicon is fully confident from this many scored headlines on
+LEXICON_BATCH_DAYS = 365  # the lexicon makes no requests: save once per year of days
 SENTIMENT_COLUMNS = ["day", "score", "confidence", "n_headlines", "reason", "scorer"]
 
 
 def cache_path(scorer_name: str) -> Path:
+    """The per-day score cache of one scorer (a backtest reads only this, never the API)."""
     return config.DATA_DIR / "external" / f"news_sentiment_{scorer_name}.parquet"
 
 
@@ -192,7 +203,7 @@ class LexiconScorer:
                 score = float(np.mean(scores))
                 # More scored headlines that agree with each other -> more confidence.
                 agreement = abs(np.mean(np.sign(scores)))
-                confidence = float(min(1.0, len(scores) / 10) * (0.5 + 0.5 * agreement))
+                confidence = float(min(1.0, len(scores) / FULL_CONFIDENCE_HEADLINES) * (0.5 + 0.5 * agreement))
                 reason = f"{len(scores)} of {len(titles)} headlines carry sentiment words"
             else:
                 score, confidence, reason = 0.0, 0.0, "no sentiment words"
@@ -244,14 +255,11 @@ def parse_llm_json(text: str, n_days: int) -> list[dict]:
             by_day[k] = {
                 "score": float(np.clip(float(item["score"]), -1, 1)),
                 "confidence": float(np.clip(float(item.get("confidence", 0.5)), 0, 1)),
-                "reason": str(item.get("reason", ""))[:200],
+                "reason": str(item.get("reason", ""))[:MAX_REASON_CHARS],
             }
         except (KeyError, TypeError, ValueError):
             continue
-    return [
-        by_day.get(k, {"score": 0.0, "confidence": 0.0, "reason": "not rated by the model"})
-        for k in range(1, n_days + 1)
-    ]
+    return [by_day.get(k, {"score": 0.0, "confidence": 0.0, "reason": NOT_RATED}) for k in range(1, n_days + 1)]
 
 
 class LLMScorer:
@@ -282,7 +290,7 @@ class LLMScorer:
         return "\n\n".join(blocks)
 
     def _post(self, payload: dict) -> dict:
-        wait = 20.0
+        wait = FIRST_RETRY_WAIT
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 resp = self.session.post(
@@ -302,11 +310,11 @@ class LLMScorer:
                 time.sleep(wait)
                 wait *= 2
                 continue
-            body = resp.text[:300]
+            body = resp.text[:ERROR_CHARS]
             if resp.status_code == 429 and "per-day" in body.lower():
                 raise QuotaExhausted(body)
             # A 200 without "choices" carries an upstream provider error in its body: retry it.
-            if resp.status_code in (200, 429, 500, 502, 503, 504):
+            if resp.status_code in RETRY_STATUSES:
                 logger.info("OpenRouter %s, retry %d in %.0fs", resp.status_code, attempt, wait)
                 time.sleep(wait)
                 wait *= 2
@@ -319,7 +327,7 @@ class LLMScorer:
             "model": self.model,
             "temperature": 0,
             "seed": 0,
-            "max_tokens": 4000,
+            "max_tokens": MAX_ANSWER_TOKENS,
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": self._prompt(days)}],
         }
@@ -346,7 +354,7 @@ class LLMScorer:
                     "n_headlines": len(titles),
                     "score": 0.0,
                     "confidence": 0.0,
-                    "reason": "unreadable model answer",
+                    "reason": UNREADABLE,
                 }
             ]
         items = list(days.items())
@@ -363,6 +371,7 @@ def daily_headlines(headlines: pd.DataFrame, per_day: int = HEADLINES_PER_DAY) -
 
 
 def load_sentiment(scorer_name: str) -> pd.DataFrame:
+    """A scorer's cached daily scores; an empty table when it has never run."""
     path = cache_path(scorer_name)
     if not path.exists():
         return pd.DataFrame(columns=SENTIMENT_COLUMNS)
@@ -376,9 +385,6 @@ def best_available() -> tuple[str, pd.DataFrame]:
         if len(table):
             return name, table
     return "none", load_sentiment("lexicon")
-
-
-UNRATED_REASONS = ("not rated by the model", "unreadable model answer")
 
 
 def is_unrated(table: pd.DataFrame) -> pd.Series:
@@ -410,7 +416,8 @@ def score_all(
             done = done[~pd.to_datetime(done["day"], utc=True).isin(pd.to_datetime(new["day"], utc=True))]
         done = pd.concat([done, new[SENTIMENT_COLUMNS]], ignore_index=True) if len(done) else new[SENTIMENT_COLUMNS]
         path.parent.mkdir(parents=True, exist_ok=True)
-        done.to_parquet(path, index=False)
+        with atomic_path(path) as tmp:
+            done.to_parquet(tmp, index=False)
         if (i // batch_days) % 10 == 0:
             logger.info("%s: %d/%d days scored", scorer.name, min(i + batch_days, len(items)), len(items))
     return done.sort_values("day").reset_index(drop=True)
@@ -424,7 +431,7 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     scorer = LexiconScorer() if args.scorer == "lexicon" else LLMScorer(model=args.model)
-    batch = 365 if args.scorer == "lexicon" else args.days_per_request
+    batch = LEXICON_BATCH_DAYS if args.scorer == "lexicon" else args.days_per_request
     out = score_all(load_headlines(), scorer, batch_days=batch)
     print(f"{len(out):,} days scored -> {cache_path(scorer.name)}")
 

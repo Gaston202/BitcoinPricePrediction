@@ -14,6 +14,9 @@ import pandas as pd
 
 from src import config
 
+# Scales the median absolute deviation to the standard deviation for normally distributed data.
+MAD_TO_STD = 1.4826
+
 
 def quality_report(df: pd.DataFrame, freq: str = config.BASE_INTERVAL) -> dict:
     """Summarize completeness, uniqueness and validity of a raw kline frame."""
@@ -85,7 +88,7 @@ def fill_gaps(
 def robust_zscore(series: pd.Series) -> pd.Series:
     """Distance from the median in units of scaled MAD (≈ std for normal data, robust to fat tails)."""
     median = series.median()
-    mad = (series - median).abs().median() * 1.4826
+    mad = (series - median).abs().median() * MAD_TO_STD
     return (series - median) / mad
 
 

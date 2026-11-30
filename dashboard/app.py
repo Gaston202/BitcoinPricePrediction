@@ -6,6 +6,7 @@ Run from the project root:
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import os
@@ -27,9 +28,19 @@ from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
 from src.agents.overview import build_overview, current_freshness, news_status
-from src.agents.session import LIVE_INTERVALS, PERIODS, REPLAY_INTERVALS, TradingSession, news_scores
+from src.agents.session import (
+    LIVE_INTERVALS,
+    MAX_SPEED,
+    NO_NEW_DATA_DAYS,
+    PERIODS,
+    REPLAY_INTERVALS,
+    TradingSession,
+    news_scores,
+    period_start,
+)
 from src.data import binance, update
 from src.evaluation import forward_test
+from src.evaluation.agent_experiments import RESULTS_DIR
 
 logger = logging.getLogger("dashboard")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -38,6 +49,38 @@ SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
 # A public demo (the Docker image) is read-only: no visitor can start a Binance download that changes the
 # data every other visitor sees.
 SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
+STARTED_AT = pd.Timestamp.now(tz="UTC")  # failures of sync attempts made before this are not this server's
+LIVE_OFF = "Live mode runs locally; this demo uses Replay"  # the read-only demo has no Live sessions either
+PREVIEW_POINTS = 1500  # price points sent for the chart before Start: smooth at any width, small to send
+LIVE_PREVIEW = pd.Timedelta(days=7)  # stored history shown before a Live session
+
+
+CODE_SUFFIXES = (".py", ".js", ".css", ".html")
+
+
+def files_fingerprint(roots: tuple[Path, ...], suffixes: tuple[str, ...]) -> tuple:
+    """(path, modified time, size) of every file under `roots` with one of `suffixes`: changes when any of them does."""
+    out = []
+    for f in (f for root in roots for f in root.rglob("*") if f.suffix in suffixes):
+        try:
+            st = f.stat()
+        except OSError:  # removed while a pull or an editor's save swaps it: the next call sees the new state
+            continue
+        out.append((str(f), st.st_mtime_ns, st.st_size))
+    return tuple(sorted(out))
+
+
+def code_fingerprint(roots: tuple[Path, ...] = (Path(__file__).parent, config.PROJECT_ROOT / "src")) -> tuple:
+    """(path, modified time, size) of every source and page file the server serves or runs.
+
+    The server keeps the Python it imported at startup but serves dashboard/static from disk on every request, so
+    after a `git pull` or a branch switch an old server sends new pages to an API they no longer match. Comparing
+    this with the startup value lets the page say "restart the server" instead of rendering half-empty.
+    """
+    return files_fingerprint(roots, CODE_SUFFIXES)
+
+
+STARTUP_CODE = code_fingerprint()
 
 
 def _clean(obj: Any) -> Any:
@@ -56,14 +99,13 @@ def _clean(obj: Any) -> Any:
 
 
 def ok(payload: Any) -> JSONResponse:
+    """A JSON response with NaN/inf as null and timestamps as ISO strings."""
     return JSONResponse(_clean(payload))
 
 
 # ---------------------------------------------------------------- overview (rebuilt when data changes)
 _overview: dict[str, Any] = {"status": "loading"}
 _overview_lock = threading.Lock()
-
-
 _data_ready = threading.Event()  # set once the startup seeding is done: sessions read the files it writes
 DATA_READY_TIMEOUT = 60.0  # seconds a session start waits for the startup seeding
 
@@ -88,8 +130,7 @@ def _load_overview() -> None:
     if not _overview_lock.acquire(blocking=False):
         return  # a rebuild is already running
     try:
-        data = build_overview()
-        _overview = {"status": "ready", **data, "evaluation": _evaluation()}
+        _overview = {"status": "ready", **build_overview()}
     except Exception as exc:
         logger.exception("Overview failed")
         _overview = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -97,13 +138,26 @@ def _load_overview() -> None:
         _overview_lock.release()
 
 
+_evaluation_cache: tuple[tuple, dict[str, Any]] | None = None  # (results fingerprint, summary)
+
+
 def _evaluation() -> dict[str, Any]:
-    """The committed results; a broken results file costs only this section, not the whole Overview."""
+    """The committed results, read on request: they depend on no session and no overview build.
+
+    Re-read whenever a results file changes (a `make agent` run), cached otherwise. A file that cannot be read costs
+    only this section, and the error is not cached: the next request reads again.
+    """
+    global _evaluation_cache
+    key = files_fingerprint((RESULTS_DIR,), (".csv", ".json", ".parquet"))
+    if _evaluation_cache and _evaluation_cache[0] == key:
+        return _evaluation_cache[1]
     try:
-        return evaluation_summary()
+        summary = evaluation_summary()
     except Exception as exc:
         logger.exception("Evaluation results unreadable")
         return {"error": f"{type(exc).__name__}: {exc}"}
+    _evaluation_cache = (key, summary)
+    return summary
 
 
 def _rebuild_overview() -> None:
@@ -121,6 +175,8 @@ updater.on_new_data(lambda _status: _rebuild_overview())
 MAX_SESSIONS = max(1, int(os.getenv("BTC_MAX_SESSIONS", "3")))
 SHARED_VISITOR = "shared"  # requests without a visitor id (scripts, curl, the tests) share one session
 VISITOR_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+MAX_CASH = 1e9  # a starting wallet above this is a typo, not a test
+STATUS_ONLY = 10**9  # a `since` past every record: the snapshot carries the status and summary, no records
 
 
 class Sessions:
@@ -167,7 +223,7 @@ class Sessions:
 _sessions = Sessions(MAX_SESSIONS)
 
 
-def visitor_id(x_visitor: str | None = Header(default=None)) -> str:
+def visitor_id(x_visitor: str | None) -> str:
     """The page sends a random id per browser tab; anything else falls back to the shared session."""
     return x_visitor if x_visitor and VISITOR_ID.fullmatch(x_visitor) else SHARED_VISITOR
 
@@ -192,8 +248,6 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="BTC Multi-Agent Trader", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-if config.FIGURES_DIR.exists():
-    app.mount("/figures", StaticFiles(directory=config.FIGURES_DIR), name="figures")
 
 
 @app.get("/")
@@ -205,8 +259,8 @@ def index() -> FileResponse:
 def overview() -> JSONResponse:
     snapshot = _overview  # one read: a rebuild may swap it meanwhile
     if snapshot.get("status") != "ready":
-        return ok(snapshot)
-    return ok({**snapshot, "freshness": current_freshness(snapshot)})
+        return ok({**snapshot, "evaluation": _evaluation()})  # the verdict needs no build: show it while one runs
+    return ok({**snapshot, "freshness": current_freshness(snapshot), "evaluation": _evaluation()})
 
 
 @app.post("/api/overview/refresh")
@@ -218,7 +272,7 @@ def refresh_overview() -> JSONResponse:
 # ---------------------------------------------------------------- data sync
 @app.get("/api/data/status")
 def data_status() -> JSONResponse:
-    st = updater.status if SYNC_ENABLED else update.read_status()
+    st = updater.status if SYNC_ENABLED else _own_failures_only(update.read_status())
     return ok(
         {
             **st.__dict__,
@@ -226,8 +280,19 @@ def data_status() -> JSONResponse:
             "auto_sync": SYNC_ENABLED,
             "sync_allowed": SYNC_ALLOWED,
             "every_seconds": SYNC_EVERY,
+            # True when the code on disk is not the code this process runs: the page asks for a restart.
+            "code_changed": code_fingerprint() != STARTUP_CODE,
         }
     )
+
+
+def _own_failures_only(st: update.SyncStatus) -> update.SyncStatus:
+    """With auto-sync off, data/live/status.json may hold another process's failed sync (a second server, an old
+    one still running): this server reports a failure only for an attempt it made itself, i.e. a "Sync now"."""
+    attempted = pd.Timestamp(st.last_attempt) if st.last_attempt else None
+    if st.ok or (attempted is not None and attempted >= STARTED_AT):
+        return st
+    return dataclasses.replace(st, ok=True, error=None)
 
 
 @app.post("/api/data/sync")
@@ -248,8 +313,8 @@ class StartRequest(BaseModel):
     mode: Literal["replay", "live"] = "replay"
     interval: Literal["1m", "5m", "15m", "1h", "4h", "1D"] = "4h"
     period: Literal["new", "30d", "90d", "180d", "365d", "test"] = "90d"
-    speed: float = Field(20.0, gt=0, le=500)
-    initial_cash: float = Field(1000.0, gt=0, le=1e9)
+    speed: float = Field(20.0, gt=0, le=MAX_SPEED)
+    initial_cash: float = Field(1000.0, gt=0, le=MAX_CASH)
     risk_profile: Literal["aggressive", "neutral", "conservative"] = "neutral"
     # None = the team selected for this candle size (what the page ticks by default)
     analysts: list[Literal["trend", "momentum", "volatility", "volume", "sentiment", "quant", "news"]] | None = Field(
@@ -274,12 +339,15 @@ def agents_config() -> JSONResponse:
             "replay_intervals": REPLAY_INTERVALS,
             "live_intervals": LIVE_INTERVALS,
             "periods": list(PERIODS),
+            "live_allowed": SYNC_ALLOWED,  # a read-only demo (Render) runs Replay only
         }
     )
 
 
 @app.post("/api/session/start")
 def start_session(req: StartRequest, x_visitor: str | None = Header(default=None)) -> JSONResponse:
+    if req.mode == "live" and not SYNC_ALLOWED:
+        raise HTTPException(403, LIVE_OFF)
     if not _data_ready.wait(DATA_READY_TIMEOUT):
         raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
     team = default_teams([req.interval])[req.interval]
@@ -313,7 +381,7 @@ def stop_session(x_visitor: str | None = Header(default=None)) -> JSONResponse:
     if (session := _sessions.get(visitor_id(x_visitor))) is None:
         raise HTTPException(404, "no session")
     session.stop()
-    return ok(session.snapshot(since=10**9))
+    return ok(session.snapshot(since=STATUS_ONLY))
 
 
 @app.get("/api/session/state")
@@ -329,6 +397,47 @@ def session_step(i: int, x_visitor: str | None = Header(default=None)) -> JSONRe
     if session is None or (state := session.state_at(i)) is None:
         raise HTTPException(404, "no stored state for this step")
     return ok(state)
+
+
+def _latest_close() -> tuple[pd.Timestamp, float]:
+    """The last closed hourly candle and its price: the same value the Overview and the header show."""
+    hourly = update.load_latest("1h")["close"].dropna()
+    return hourly.index.max(), float(hourly.iloc[-1])
+
+
+@app.get("/api/market/history")
+def market_history(
+    mode: Literal["replay", "live"] = "replay", interval: str = "4h", period: str = "90d"
+) -> JSONResponse:
+    """The stored price a session of these settings starts from, for the trading chart before Start.
+
+    Replay: the closes of the candles it will trade. Live: the last days of stored hourly closes (the 1-15 minute
+    candles are never stored). Thinned to PREVIEW_POINTS; `last_price` is the latest stored price.
+    """
+    if mode == "replay" and interval not in REPLAY_INTERVALS:
+        raise HTTPException(400, f"replay interval must be one of {list(REPLAY_INTERVALS)}")
+    if not _data_ready.wait(DATA_READY_TIMEOUT):  # a fresh disk is still being seeded: its files are incomplete
+        raise HTTPException(503, "The stored data is still being prepared: try again in a few seconds")
+    stored = interval if mode == "replay" else "1h"
+    close = update.load_latest(stored)["close"].dropna()
+    try:
+        start = period_start(period, close.index) if mode == "replay" else close.index.max() - LIVE_PREVIEW
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if mode == "replay" and period == "new" and (close.index >= start).sum() < 2:  # as the replay itself falls back
+        start = close.index.max() - pd.Timedelta(days=NO_NEW_DATA_DAYS)
+    close = close.loc[close.index >= start]
+    step = max(1, -(-len(close) // PREVIEW_POINTS))
+    close = close.iloc[sorted({*range(0, len(close), step), len(close) - 1})]  # thinned, always ending on the newest
+    last, last_price = _latest_close()
+    return ok(
+        {
+            "interval": stored,
+            "prices": [{"timestamp": t.isoformat(), "price": float(v)} for t, v in close.items()],
+            "last": last.isoformat(),
+            "last_price": last_price,
+        }
+    )
 
 
 @app.get("/api/market/price")

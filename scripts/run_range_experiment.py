@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import config  # noqa: E402
+from src.atomic import atomic_path  # noqa: E402
 from src.modeling.range_model import (  # noqa: E402
     RANGE_FEATURE_COLUMNS,
     RANGE_MODEL_NAMES,
@@ -61,15 +62,18 @@ def main() -> None:
         return_predictions=True,
         log=log,
     )
-    results.to_csv(OUT_DIR / "range_wf.csv", index=False)
+    with atomic_path(OUT_DIR / "range_wf.csv") as tmp:
+        results.to_csv(tmp, index=False)
     long = pd.concat({k: v for k, v in preds.items()}, names=["window", "target", "model", "open_time"])
-    long.rename("prediction").reset_index().to_csv(OUT_DIR / "range_predictions.csv", index=False)
+    with atomic_path(OUT_DIR / "range_predictions.csv") as tmp:
+        long.rename("prediction").reset_index().to_csv(tmp, index=False)
     summary = (
         results.groupby(["target", "model", "kind"])[["mae", "rmse", "r2", "breach_rate"]]
         .mean()
         .sort_values(["target", "mae"])
     )
-    summary.to_csv(OUT_DIR / "range_summary.csv")
+    with atomic_path(OUT_DIR / "range_summary.csv") as tmp:
+        summary.to_csv(tmp)
     log(f"done, saved to {OUT_DIR}")
     print(summary.round(4).to_string(), flush=True)
 

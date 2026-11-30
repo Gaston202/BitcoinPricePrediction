@@ -40,5 +40,5 @@ python -m dashboard --no-sync          # stored data only: nothing can change du
 | Overview shows an error box | Press **Retry**. If it keeps failing, show the same tables in the report (Phase 10) or on slides 19–20 |
 | Replay is slow on the projector laptop | Use a speed of 50, or switch to **1D** candles (59 candles, done in seconds) |
 | "Binance unreachable" in the header | Expected with `--no-sync`. Say: "the dashboard keeps running on stored data; only Live mode needs the network" |
-| Someone asks for **Live** mode | Only with working Wi-Fi: Mode **Live**, Candle **1m**. Say that it is paper trading only and that no order is ever sent |
+| Someone asks for **Live** mode | Only on the laptop (on the Render URL the Live button is disabled), with working Wi-Fi: Mode **Live**, Candle **1m**. Say that it is paper trading only and that no order is ever sent |
 | Nothing works | Use slides 17–21: they show the same pipeline, verdict and forward test |

@@ -17,11 +17,23 @@ SPOT_URLS = ("https://api.binance.com/api/v3", f"{config.DATA_API_URL}/v3")
 FUTURES_URL = "https://fapi.binance.com"
 TIMEOUT = 10
 PAGE_LIMIT = 1000
+LONG_SHORT_LIMIT = 500  # the long/short-ratio endpoint returns at most 500 rows
 INTERVAL_STEP = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h", "1d": "1D"}
 
 
 class MarketDataError(RuntimeError):
     pass
+
+
+def to_ms(ts: pd.Timestamp) -> int:
+    """Binance takes and returns times as integer milliseconds since the epoch."""
+    return int(ts.timestamp() * 1000)
+
+
+def _time_series_frame(column: str, values: list[float], times_ms: list[int]) -> pd.DataFrame:
+    """One float column indexed by UTC time (empty, with the same schema, when there are no rows)."""
+    index = pd.DatetimeIndex(pd.to_datetime(times_ms, unit="ms", utc=True), name="time")
+    return pd.DataFrame({column: pd.Series(values, dtype=float).to_numpy()}, index=index)
 
 
 def _get_json(urls: tuple[str, ...], path: str, params: dict) -> object:
@@ -67,9 +79,9 @@ def fetch_klines(
     the last of which is the still-open one."""
     params: dict = {"symbol": symbol, "interval": interval, "limit": min(limit, PAGE_LIMIT)}
     if start is not None:
-        params["startTime"] = int(start.timestamp() * 1000)
+        params["startTime"] = to_ms(start)
     if end is not None:
-        params["endTime"] = int(end.timestamp() * 1000)
+        params["endTime"] = to_ms(end)
     return klines_to_frame(_get_json(SPOT_URLS, "klines", params))
 
 
@@ -102,20 +114,16 @@ def fetch_funding_history(start: pd.Timestamp | None = None, symbol: str = confi
     while True:
         params: dict = {"symbol": symbol, "limit": PAGE_LIMIT}
         if cursor is not None:
-            params["startTime"] = int(cursor.timestamp() * 1000)
+            params["startTime"] = to_ms(cursor)
         page = _get_json((FUTURES_URL,), "fapi/v1/fundingRate", params)
         if not page:
             break
         rows.extend(page)
         if len(page) < PAGE_LIMIT:
             break
-        cursor = pd.to_datetime(page[-1]["fundingTime"], unit="ms", utc=True) + pd.Timedelta("1ms")
-    if not rows:
-        return pd.DataFrame({"funding_rate": pd.Series(dtype=float)}, index=pd.DatetimeIndex([], tz="UTC", name="time"))
-    df = pd.DataFrame(rows)
-    out = pd.DataFrame(
-        {"funding_rate": df["fundingRate"].astype(float).to_numpy()},
-        index=pd.DatetimeIndex(pd.to_datetime(df["fundingTime"], unit="ms", utc=True), name="time"),
+        cursor = pd.to_datetime(page[-1]["fundingTime"], unit="ms", utc=True) + pd.Timedelta("1ms")  # next page
+    out = _time_series_frame(
+        "funding_rate", [float(r["fundingRate"]) for r in rows], [int(r["fundingTime"]) for r in rows]
     )
     return out[~out.index.duplicated(keep="last")].sort_index()
 
@@ -125,16 +133,10 @@ def fetch_long_short_ratio(period: str = "1h", limit: int = 500, symbol: str = c
     rows = _get_json(
         (FUTURES_URL,),
         "futures/data/globalLongShortAccountRatio",
-        {"symbol": symbol, "period": period, "limit": min(limit, 500)},
+        {"symbol": symbol, "period": period, "limit": min(limit, LONG_SHORT_LIMIT)},
     )
-    if not rows:
-        return pd.DataFrame(
-            {"long_short_ratio": pd.Series(dtype=float)}, index=pd.DatetimeIndex([], tz="UTC", name="time")
-        )
-    df = pd.DataFrame(rows)
-    return pd.DataFrame(
-        {"long_short_ratio": df["longShortRatio"].astype(float).to_numpy()},
-        index=pd.DatetimeIndex(pd.to_datetime(df["timestamp"], unit="ms", utc=True), name="time"),
+    return _time_series_frame(
+        "long_short_ratio", [float(r["longShortRatio"]) for r in rows], [int(r["timestamp"]) for r in rows]
     )
 
 

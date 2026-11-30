@@ -19,3 +19,7 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 # Tests import src after small path or fixture setup and use long literal tables.
 "tests/*" = ["E402"]
+
+[tool.pytest.ini_options]
+timeout = 120  # seconds per test (pytest-timeout): a hang fails loudly instead of blocking CI
+markers = ["browser: drives the dashboard in headless Chromium (needs Playwright and its browser)"]

@@ -22,14 +22,17 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import pandas as pd
 
 from src import config
+from src.atomic import atomic_path
 from src.data import binance
 from src.data.clean import fill_gaps
+from src.data.external import read_column
 from src.features.returns import resample_ohlcv
 
 logger = logging.getLogger(__name__)
@@ -39,9 +42,8 @@ LIVE_CANDLES = LIVE_DIR / f"{config.SYMBOL.lower()}_1h_live.parquet"
 FUNDING_FILE = LIVE_DIR / f"{config.SYMBOL.lower()}_funding.parquet"
 FEAR_GREED_FILE = LIVE_DIR / "fear_greed.parquet"
 STATUS_FILE = LIVE_DIR / "status.json"
-RULES = ("1h",) + tuple(config.RESAMPLE_INTERVALS)
 STEP = pd.Timedelta(config.BASE_INTERVAL)
-FUNDING_START = pd.Timestamp("2019-09-10", tz="UTC")  # BTCUSDT perpetual listing
+ERROR_CHARS = 300  # an error message stored in status.json is cut to this length
 
 
 def latest_path(rule: str) -> Path:
@@ -70,7 +72,8 @@ def read_status() -> SyncStatus:
 
 def write_status(status: SyncStatus) -> None:
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    STATUS_FILE.write_text(json.dumps(asdict(status), indent=2))
+    with atomic_path(STATUS_FILE) as tmp:
+        tmp.write_text(json.dumps(asdict(status), indent=2))
 
 
 def load_snapshot() -> pd.DataFrame:
@@ -95,7 +98,11 @@ def combined_raw(snapshot: pd.DataFrame | None = None, live: pd.DataFrame | None
     live = load_live_candles() if live is None else live
     raw = pd.concat([snapshot, live]) if len(live) else snapshot
     raw = raw[~raw.index.duplicated(keep="last")].sort_index()
-    return raw[[c for c in snapshot.columns]]
+    return raw[snapshot.columns]
+
+
+def _last_candle(snapshot: pd.DataFrame, live: pd.DataFrame) -> pd.Timestamp:
+    return max(snapshot.index.max(), live.index.max()) if len(live) else snapshot.index.max()
 
 
 def rebuild_latest(raw: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
@@ -106,7 +113,8 @@ def rebuild_latest(raw: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
         frames[rule] = resample_ohlcv(frames["1h"], rule)
     config.INTERIM_DIR.mkdir(parents=True, exist_ok=True)
     for rule, df in frames.items():
-        df.to_parquet(latest_path(rule))
+        with atomic_path(latest_path(rule)) as tmp:
+            df.to_parquet(tmp)
     return frames
 
 
@@ -124,27 +132,34 @@ def _sync_sentiment(status: SyncStatus) -> None:
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
     try:
         old = pd.read_parquet(FUNDING_FILE) if FUNDING_FILE.exists() else None
-        start = FUNDING_START if old is None or old.empty else old.index.max() + pd.Timedelta("1ms")
+        # funding_time is the exact settlement time: start just after the last stored one
+        start = config.FUNDING_START if old is None or old.empty else old.index.max() + pd.Timedelta("1ms")
         new = binance.fetch_funding_history(start)
         merged = new if old is None else pd.concat([old, new])
         merged = merged[~merged.index.duplicated(keep="last")].sort_index()
-        merged.to_parquet(FUNDING_FILE)
+        with atomic_path(FUNDING_FILE) as tmp:
+            merged.to_parquet(tmp)
         status.sentiment["funding"] = {
             "ok": True,
             "rows": len(merged),
             "last": merged.index.max().isoformat() if len(merged) else None,
         }
     except Exception as exc:  # optional source
-        status.sentiment["funding"] = {"ok": False, "error": str(exc)[:200]}
+        status.sentiment["funding"] = {"ok": False, "error": str(exc)[:ERROR_CHARS]}
     try:
         fng = binance.fetch_fear_greed()
-        fng.to_parquet(FEAR_GREED_FILE)
+        with atomic_path(FEAR_GREED_FILE) as tmp:
+            fng.to_parquet(tmp)
         status.sentiment["fear_greed"] = {"ok": True, "rows": len(fng), "last": fng.index.max().isoformat()}
     except Exception as exc:
-        status.sentiment["fear_greed"] = {"ok": False, "error": str(exc)[:200]}
+        status.sentiment["fear_greed"] = {"ok": False, "error": str(exc)[:ERROR_CHARS]}
 
 
-def sync(now: pd.Timestamp | None = None, with_sentiment: bool = True, fetch=None) -> SyncStatus:
+def sync(
+    now: pd.Timestamp | None = None,
+    with_sentiment: bool = True,
+    fetch: Callable[[pd.Timestamp, pd.Timestamp], pd.DataFrame] | None = None,
+) -> SyncStatus:
     """Download every hourly candle that closed since the last stored one; rebuild latest files.
 
     `fetch(start, end) -> DataFrame` can be injected for tests.
@@ -154,7 +169,7 @@ def sync(now: pd.Timestamp | None = None, with_sentiment: bool = True, fetch=Non
     status.last_attempt = pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")
     snapshot = load_snapshot()
     live = load_live_candles()
-    last_stored = max(snapshot.index.max(), live.index.max() if len(live) else snapshot.index.max())
+    last_stored = _last_candle(snapshot, live)
     target = last_closed_open_time(now)
     added = 0
     try:
@@ -165,19 +180,19 @@ def sync(now: pd.Timestamp | None = None, with_sentiment: bool = True, fetch=Non
                 live = pd.concat([live, new[live.columns] if len(live) else new])
                 live = live[~live.index.duplicated(keep="last")].sort_index()
                 LIVE_DIR.mkdir(parents=True, exist_ok=True)
-                live.to_parquet(LIVE_CANDLES)
+                with atomic_path(LIVE_CANDLES) as tmp:
+                    live.to_parquet(tmp)
                 added = len(new)
         status.ok, status.error = True, None
         status.last_sync = status.last_attempt
     except Exception as exc:
-        status.ok, status.error = False, str(exc)[:300]
+        status.ok, status.error = False, str(exc)[:ERROR_CHARS]
         logger.warning("Candle sync failed: %s", exc)
     if added or not latest_path("1h").exists():
         rebuild_latest(combined_raw(snapshot, live))
     if with_sentiment and status.ok:
         _sync_sentiment(status)
-    combined_last = max(snapshot.index.max(), live.index.max() if len(live) else snapshot.index.max())
-    status.last_candle = combined_last.isoformat()
+    status.last_candle = _last_candle(snapshot, live).isoformat()
     status.live_candles = int(len(live))
     status.added = added
     write_status(status)
@@ -185,15 +200,11 @@ def sync(now: pd.Timestamp | None = None, with_sentiment: bool = True, fetch=Non
 
 
 def load_funding() -> pd.Series:
-    if not FUNDING_FILE.exists():
-        return pd.Series(dtype=float, name="funding_rate")
-    return pd.read_parquet(FUNDING_FILE)["funding_rate"]
+    return read_column(FUNDING_FILE, "funding_rate")
 
 
 def load_fear_greed() -> pd.Series:
-    if not FEAR_GREED_FILE.exists():
-        return pd.Series(dtype=float, name="fear_greed")
-    return pd.read_parquet(FEAR_GREED_FILE)["fear_greed"]
+    return read_column(FEAR_GREED_FILE, "fear_greed")
 
 
 class BackgroundUpdater:
@@ -203,12 +214,12 @@ class BackgroundUpdater:
         self.every = every
         self.status = read_status()
         self.running = False
-        self._listeners: list = []
+        self._listeners: list[Callable[[SyncStatus], None]] = []
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name="data-updater")
 
-    def on_new_data(self, fn) -> None:
+    def on_new_data(self, fn: Callable[[SyncStatus], None]) -> None:
         self._listeners.append(fn)
 
     def start(self) -> BackgroundUpdater:
@@ -232,7 +243,7 @@ class BackgroundUpdater:
                         fn(self.status)
             except Exception as exc:
                 logger.exception("Data update failed")
-                self.status.ok, self.status.error = False, str(exc)[:300]
+                self.status.ok, self.status.error = False, str(exc)[:ERROR_CHARS]
             self.running = False
             self._wake.wait(self.every)
             self._wake.clear()
