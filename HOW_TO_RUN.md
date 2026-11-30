@@ -123,7 +123,11 @@ In the dashboard:
 3. **Agent trading** - choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
      the last 30-365 days, or the unseen test window.
-   - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles.
+   - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles. Local only:
+     where `BTC_ALLOW_SYNC=0` (the Render demo) the Live button is disabled and says so on hover.
+
+   Before you press Start, the chart already shows the stored price of the chosen candle size and period, and the
+   stats show the starting wallet and the current Bitcoin price.
 
    **More settings** holds the speed, starting wallet, risk profile, debate and risk rounds, and which analysts
    take part. You see the wallet against buy-and-hold, the price with every buy/sell and the active stop-loss, and
