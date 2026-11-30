@@ -158,7 +158,7 @@ Long-only vs buy-and-hold +0.97 (p = 0.06).
 (gains are the BTC move before fees and funding; one-day cash periods between positions are left out)
 
 * **Passes the criterion at the hardest frequency**, where the 1h trend rule and every rule on the ML models lose to
-  fees (docs/14). It is the only run in the project with p < 0.05.
+  fees (docs/14). It is the only run in the project with p < 0.05, though not after deflating for the trials (§10.2).
 * **Extreme patience:** 13 position changes in 10,752 hours. It followed "change only when the evidence clearly
   favours it". Its first short: *"Price is below both 4h and daily 200-candle averages with weak 7/30-day returns,
   positive exchange net flow, whale selling headlines and Fear & Greed at 23. Funding is only slightly positive."*
@@ -170,6 +170,9 @@ held a single long, and qwen3:8b (local, Ollama) flipped LONG ↔ cash every few
 
 ## 7. Limitations
 
+* **Multiple testing and the trend rule (§10).** Deflated for the 10 strategies tried on the test window, the
+  Sharpe is not significant (DSR 0.81), and the agent does not beat the plain daily SMA200 rule significantly
+  (+0.42 Sharpe, p = 0.30).
 * **Leakage.** Both models recognise the year about half the time (§3). It shows no knowledge of what happened next,
   but the test window is still partly inside its training data. A test window after the model's training cutoff
   would be the clean exam.
@@ -205,3 +208,96 @@ OPENROUTER_MODEL=studio/unsloth/Inkling-2-Mini-GGUF LLM_AGENT_PROMPT=v1 python s
 ```
 
 Cost of everything in this document: $0.97 on OpenRouter (Haiku 5.5); the free and local models cost nothing.
+
+## 10. Strengthening the final pick (added 2026-11-30)
+
+The final pick stays frozen: prompt `v1`, Inkling-2-Mini, 1h, long/short, the same settings and brief code.
+Nothing below changes it or selects anything on the test or forward windows. Code: `src/llm_agent/evidence.py`,
+`scripts/llm_final_pick_evidence.py`. Tests: `tests/test_llm_evidence.py`.
+
+### 10.1 Training cutoff of Inkling-2-Mini: not documented
+
+| Window | Dates |
+|---|---|
+| Development | 2023-01-01 → 2025-06-30 |
+| Test | 2025-07-09 → 2026-09-30 |
+| Forward | 2026-10-01 → 2026-11-29 16:00 UTC |
+| Inkling-2-Mini released | 2026-11-20 (model card) |
+| Inkling-2-Mini training cutoff | **not stated by any source we found** |
+
+The model card ([unsloth/Inkling-2-Mini-GGUF](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)) only says
+"Inkling 2 Mini's knowledge is limited to information available as of its training cutoff", without a date. The
+developer's [training data documentation](https://thinkingmachines.ai/training-data-documentation/) says data
+collection began in 2025 and gives no cutoff. We do not guess one. The only evidence is indirect: in the leakage
+probe (§3) the model never named 2026 for any of 16 briefs from 2026. The cutoff is certainly before the release,
+so it may fall inside the forward window as well as the test window.
+
+### 10.2 Deflated Sharpe: p = 0.03 does not survive the count of trials
+
+Every strategy run on the test window is a trial: Haiku 1D and 4h, Inkling 1h, and the two hourly runs stopped
+early (ERNIE, 951 hours; qwen3:8b, 2,419 hours), each long/short and long-only: **10 trials**
+(`final_pick_trials.csv`). Only prompt `v1` was run on the test window; the `v2` brief was only used in the
+leakage probe. The one-candle-delay rows are stress tests of the same decisions, not separate trials. Sharpe
+ratios are put on the hourly scale. The noise level comes from the 6 full-window trials; the two stopped runs
+are counted in N but their Sharpe (+2.5 over 40 days, −11.8 over 100 days) covers a different, much shorter
+stretch, so it is not comparable (the same rule as `src/evaluation/deflated_sharpe.py`).
+
+| Statistic | Value |
+|---|---|
+| Paired bootstrap vs buy-and-hold (§6) | p = 0.03 |
+| Probabilistic Sharpe ratio (true Sharpe > 0, no selection) | 0.955 |
+| **Deflated Sharpe ratio, 10 trials** | **0.81** |
+| DSR if the stopped runs' Sharpe is also used for the noise level | ≈ 0 |
+| Trials needed to push the DSR below 0.95 | 2 |
+
+**After deflating for the runs tried, the result is not significant at 95%.** Without any selection it is just
+above (PSR 0.955); with even two trials it falls below. The p = 0.03 is a single comparison, not a correction for
+having tried several models (`final_pick_deflated_sharpe.json`).
+
+### 10.3 "Isn't it just the trend rule?"
+
+A control that follows the same input the agent reads, the daily SMA200 distance in its brief, long above and
+short below, with a band and a minimum hold so it can trade as rarely as the agent. Grid: bands 0–10%, minimum
+hold 0–720 hours (42 configurations). Rule, fixed before the run: on the **development period only**, among the
+configurations whose number of position changes is within a factor 2 of the agent's rate (13 per 10,752 hours),
+the highest Sharpe (`trend_control_tuning.csv`). Development picked **band 0, no minimum hold**: the plain daily
+SMA200 rule. No band or hold did better on development; that rule already trades about as rarely as the agent
+(26 changes on development, 9 on the test window).
+
+| Test window, 1h | Return | Sharpe | Max drawdown | Position changes | Same position as the agent |
+|---|---|---|---|---|---|
+| **LLM (Inkling), long/short** | **+82.1%** | **1.52** | −22.4% | 13 | |
+| Trend control = daily SMA200 rule, long/short | +41.9% | 1.11 | −25.9% | 9 | 62% of hours |
+| 1h SMA200 rule, long/short | −44.8% | −1.03 | −57.8% | 386 | 57% |
+| Buy-and-hold | −23.3% | −0.31 | −53.8% | 1 | 71% |
+
+The agent is ahead of the trend control by +0.42 Sharpe, **p = 0.30** (95% interval −1.10 to +1.92):
+**the agent does not beat the daily trend rule significantly.** It does differ from it: they hold the same
+position in only 62% of the hours, and the agent's extra return comes from a few exits and entries (§6). But on
+this window we cannot tell that difference from luck (`trend_control_test_*.csv`).
+
+### 10.4 Forward test (2026-10-01 → 2026-11-29 16:00 UTC, 1,433 hours)
+
+The same frozen agent on the multi-agent forward test's frozen data (docs/13 §10): Binance candles and funding,
+Fear & Greed, Hacker News headlines scrubbed by the same brief code (47 headlines, 0.8 a day, against 1.3 a day
+on the test window), on-chain data downloaded on 2026-11-29. Its ML models are retrained on the candles before the
+window starts, the protocol's rule (§2). Every input of the brief is filled on all 1,433 hours. The model runs
+locally (Unsloth Studio, `reasoning_effort="low"`): no paid API.
+
+The rules on the same hours (`trend_control_forward_metrics.csv`):
+
+| Forward, 1h | Return | Sharpe | Max drawdown | Position changes |
+|---|---|---|---|---|
+| Trend control = daily SMA200 rule, long/short | −1.0% | 0.05 | −17.9% | 2 |
+| 1h SMA200 rule, long/short | −4.4% | −0.50 | −16.8% | 41 |
+| Buy-and-hold | −28.1% | −4.14 | −35.8% | 1 |
+
+**The agent's own forward run is pending**: it needs Unsloth Studio with the model loaded (about 1,433 calls).
+Once it has run, its row and the paired bootstrap against each rule go into `forward_metrics_v1-Inkling-2-Mini-GGUF.csv`
+and this section. Two months is short: whatever it shows is evidence, not proof, and the window may still sit
+before the model's training cutoff (§10.1).
+
+```
+OPENROUTER_MODEL=studio/unsloth/Inkling-2-Mini-GGUF LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py run --interval 1h --window forward
+python scripts/llm_final_pick_evidence.py forward    # also: dsr, control (no model calls)
+```

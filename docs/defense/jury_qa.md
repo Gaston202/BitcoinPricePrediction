@@ -14,6 +14,17 @@ It also passes with fills one candle late (1.52). → docs/15 §5–6.
 **Is it significant?**
 Against buy-and-hold, p = 0.03, the only result in the project below 0.05. The 95% interval (−0.09 to +4.11) just
 touches zero, so it is evidence, not proof. Against the 1h trend rule p = 0.007, and against the multi-agent p = 0.002.
+But we tried 10 strategies on the test window (two models, three candle sizes, two runs stopped early, long/short
+and long-only). Deflated for that, the Sharpe is **not significant** (DSR 0.81 against the 0.95 bar). → docs/15 §10.2.
+
+**Isn't it just the daily trend rule?**
+Largely, yes. A control on the same daily SMA200 input, tuned on development only, came out as the plain rule:
+Sharpe 1.11 on the test window against the agent's 1.52, with 9 position changes against 13. The agent is ahead,
+but not significantly (p = 0.30), and they hold the same position 62% of the time. → docs/15 §10.3.
+
+**When was the model trained?**
+Its training cutoff is not published; the model card only says it has one. It was released on 20 Nov 2026. In
+the leakage probe it never named 2026. We do not claim the forward window is after its training data. → docs/15 §10.1.
 
 **The LLM has seen these years in training. Isn't that leakage?**
 We tested it. Shown 100 anonymised briefs, it names the year about half the time (chance about 20%) but guesses
