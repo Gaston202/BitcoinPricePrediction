@@ -7,8 +7,8 @@ so the evaluation can be rerun without calling any model.
 
 ## 1. Question
 
-The multi-agent trader (docs/11, docs/13) passes the business criterion only on 4h and 1D and loses to a one-line
-trend rule, and rule strategies on the team's ML models fail at retail fees (docs/14 on `feat/rule-strategy`).
+The multi-agent trader (docs/11, docs/13) passes the business criterion only on 4h (1D only when every trade fills at the decision price) and loses to a one-line
+trend rule, and rule strategies on the team's ML models fail at retail fees (docs/14).
 Can **one LLM**, given everything we have, decide better?
 
 > **Business criterion (docs/01 §3):** Sharpe ratio above buy-and-hold BTC over the out-of-sample test window
@@ -88,7 +88,7 @@ were shown to Claude Haiku 5.5, which was asked for the calendar year and the di
 | LLM, long-only, one-candle delay | +4.2% | 0.27 | −21.4% | 5 |
 | Trend rule long/short (4h SMA200) | +25.3% | 0.69 | −23.9% | 75 |
 | Trend rule long-only (4h SMA200) | +3.1% | 0.22 | −30.0% | 75 |
-| Multi-agent, 4h (docs/13) | −1.6% | −0.04 | | |
+| Multi-agent, 4h (docs/13) | −1.9% | −0.05 | | |
 | Buy-and-hold | −22.9% | −0.32 | −53.5% | 1 |
 
 **Significance** (paired block bootstrap of the Sharpe difference, one-week blocks): none of the differences is
