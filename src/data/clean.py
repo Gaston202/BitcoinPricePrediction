@@ -14,6 +14,9 @@ import pandas as pd
 
 from src import config
 
+# Scales the median absolute deviation to the standard deviation for normally distributed data.
+MAD_TO_STD = 1.4826
+
 
 def quality_report(df: pd.DataFrame, freq: str = config.BASE_INTERVAL) -> dict:
     """Summarize completeness, uniqueness and validity of a raw kline frame."""
@@ -45,11 +48,13 @@ def find_gaps(df: pd.DataFrame, freq: str = config.BASE_INTERVAL) -> pd.DataFram
     step = pd.Timedelta(freq)
     deltas = df.index.to_series().diff()
     after_gap = deltas[deltas > step]
-    return pd.DataFrame({
-        "gap_start": after_gap.index - after_gap + step,
-        "gap_end": after_gap.index - step,
-        "missing_candles": (after_gap / step - 1).astype(int).to_numpy(),
-    }).reset_index(drop=True)
+    return pd.DataFrame(
+        {
+            "gap_start": after_gap.index - after_gap + step,
+            "gap_end": after_gap.index - step,
+            "missing_candles": (after_gap / step - 1).astype(int).to_numpy(),
+        }
+    ).reset_index(drop=True)
 
 
 def _run_lengths(mask: pd.Series) -> pd.Series:
@@ -59,8 +64,9 @@ def _run_lengths(mask: pd.Series) -> pd.Series:
     return lengths.where(mask, 0)
 
 
-def fill_gaps(df: pd.DataFrame, max_gap: int = config.MAX_FFILL_GAP_HOURS,
-              freq: str = config.BASE_INTERVAL) -> pd.DataFrame:
+def fill_gaps(
+    df: pd.DataFrame, max_gap: int = config.MAX_FFILL_GAP_HOURS, freq: str = config.BASE_INTERVAL
+) -> pd.DataFrame:
     """Apply the gap policy. Returns a new frame on a complete time grid."""
     if df.index.duplicated().any():
         df = df[~df.index.duplicated(keep="first")]
@@ -74,9 +80,7 @@ def fill_gaps(df: pd.DataFrame, max_gap: int = config.MAX_FFILL_GAP_HOURS,
         out.loc[short_gap, col] = prev_close[short_gap]
     for col in config.VOLUME_COLUMNS:
         out.loc[short_gap, col] = 0
-    out.loc[short_gap, "close_time"] = (
-        out.index[short_gap] + pd.Timedelta(freq) - pd.Timedelta(milliseconds=1)
-    )
+    out.loc[short_gap, "close_time"] = out.index[short_gap] + pd.Timedelta(freq) - pd.Timedelta(milliseconds=1)
     out["filled"] = short_gap
     return out
 
@@ -84,7 +88,7 @@ def fill_gaps(df: pd.DataFrame, max_gap: int = config.MAX_FFILL_GAP_HOURS,
 def robust_zscore(series: pd.Series) -> pd.Series:
     """Distance from the median in units of scaled MAD (≈ std for normal data, robust to fat tails)."""
     median = series.median()
-    mad = (series - median).abs().median() * 1.4826
+    mad = (series - median).abs().median() * MAD_TO_STD
     return (series - median) / mad
 
 

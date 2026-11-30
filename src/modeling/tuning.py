@@ -11,13 +11,16 @@ because with ~2k daily rows simpler models won in Chen et al. (2020)
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-import optuna
 import pandas as pd
 
 from src.evaluation.baselines import macro_f1
 from src.modeling.train import build_model
+
+if TYPE_CHECKING:  # optuna is a research dependency: imported only when a search runs
+    import optuna
 
 DEFAULT_N_TRIALS = 50
 
@@ -97,10 +100,17 @@ def suggest_params(name: str, trial: optuna.Trial) -> dict:
     return SEARCH_SPACES[name](trial)
 
 
-def tune_model(name: str, X_train: pd.DataFrame, y_train: pd.Series,
-               X_val: pd.DataFrame, y_val: pd.Series,
-               n_trials: int = DEFAULT_N_TRIALS, seed: int = 0) -> dict:
+def tune_model(
+    name: str,
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    X_val: pd.DataFrame,
+    y_val: pd.Series,
+    n_trials: int = DEFAULT_N_TRIALS,
+    seed: int = 0,
+) -> dict:
     """TPE search maximizing validation macro-F1. Returns the best params and their score."""
+    import optuna
 
     def objective(trial: optuna.Trial) -> float:
         model = build_model(name, suggest_params(name, trial), random_state=seed)
@@ -110,5 +120,4 @@ def tune_model(name: str, X_train: pd.DataFrame, y_train: pd.Series,
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
     study.optimize(objective, n_trials=n_trials)
-    return {"params": study.best_params, "val_macro_f1": float(study.best_value),
-            "n_trials": len(study.trials)}
+    return {"params": study.best_params, "val_macro_f1": float(study.best_value), "n_trials": len(study.trials)}

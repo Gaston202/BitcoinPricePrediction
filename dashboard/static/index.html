@@ -1,125 +1,205 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>BTC Multi-Agent Trader · Admin</title>
+  <title>BTC Agent Trader</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/core.js"></script>
   <!-- Vendored (Chart.js 4.4.4 + date-fns adapter 3.0.0, MIT) so the dashboard works offline. -->
-  <script src="/static/vendor/chart.umd.js"></script>
-  <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="/static/vendor/chart.umd.js" defer></script>
+  <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js" defer></script>
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/overview.js" defer></script>
+  <script src="/static/trading.js" defer></script>
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <span class="logo">₿</span>
-    <div>
-      <h1>BTC Multi-Agent Trader</h1>
-      <p class="sub">Rule-based agent team · Binance data · paper trading</p>
+<header class="header">
+  <div class="wrap">
+    <div class="brand"><span class="logo" aria-hidden="true">₿</span><h1>BTC Agent Trader</h1></div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" id="tabbtn-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
+      <button class="tab" role="tab" id="tabbtn-trading" data-tab="trading" aria-controls="tab-trading" aria-selected="false">Multi-agent trading</button>
+    </nav>
+    <div class="header-tools">
+      <div class="status">
+        <button type="button" class="status-pill" id="dataPill" aria-expanded="false" aria-controls="dataPopover">
+          <span class="dot" id="dataDot"></span><span id="dataText">Checking data…</span><span aria-hidden="true">▾</span>
+        </button>
+        <div class="popover" id="dataPopover" role="dialog" aria-label="Data freshness" hidden>
+          <ul class="fresh-list" id="freshList"></ul>
+          <p class="small secondary" id="newData"></p>
+          <div class="row">
+            <span class="small secondary" id="syncText"></span>
+            <button type="button" class="btn" id="syncBtn" hidden>Sync now</button>
+          </div>
+          <p class="small muted">All times are UTC.</p>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="sizeToggle" aria-pressed="false" aria-label="Projector mode: larger text and higher contrast" title="Projector mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
     </div>
   </div>
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="overview" role="tab">Overview</button>
-    <button class="tab" data-tab="trading" role="tab">Agent Trading</button>
-    <button class="tab" data-tab="figures" role="tab">Report figures</button>
-  </nav>
-  <div class="datapill" id="dataPill" title="Binance data sync">
-    <span class="dot" id="dataDot"></span><span id="dataText">Data: checking…</span>
-    <button id="syncBtn" class="mini">Sync now</button>
-  </div>
-  <button id="themeToggle" class="ghost" title="Toggle light/dark">Light / Dark</button>
 </header>
 
-<main>
+<main class="wrap">
+  <div id="restartBanner" class="card error-box" role="alert" hidden>
+    <p>This page is newer than the server that sent it: the dashboard's files changed after the server started, so some
+      sections may be missing. Stop <code>python -m dashboard</code> (Ctrl+C) and start it again.</p>
+  </div>
   <!-- ============================== OVERVIEW ============================== -->
-  <section id="tab-overview" class="tab-panel active">
-    <div id="overviewLoading" class="loading">Loading the latest data and running the agent backtests…</div>
-    <div id="overviewBody" hidden>
-      <div class="kpis" id="overviewKpis"></div>
-      <div class="callout" id="verdict"></div>
+  <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview">
+    <div id="overviewLoading" class="loading" role="status">Loading the latest data and replaying the agents…</div>
+    <div id="overviewError" class="card error-box" role="alert" hidden>
+      <p id="overviewErrorText"></p>
+      <button type="button" id="overviewRetry" class="btn primary">Try again</button>
+    </div>
 
-      <div class="card">
+    <div id="overviewBody" class="stack" hidden>
+      <!-- 0. The project's final pick (docs/15): the single LLM agent on the unseen test window -->
+      <section class="card stack" aria-labelledby="finalHeadline">
+        <div class="section-head">
+          <p class="eyebrow">Final pick · single LLM agent <span id="finalInfo"></span></p>
+          <h2 class="headline" id="finalHeadline"></h2>
+          <p class="lead" id="finalLead"></p>
+        </div>
+        <div class="stats inline" id="finalStats"></div>
         <div class="card-head">
-          <h2>BTC/USDT daily close</h2>
-          <span class="hint">Log scale · the shaded band is data downloaded from Binance after the frozen research snapshot</span>
+          <h3>Wallet on the unseen test window <span class="small secondary" id="finalSub"></span></h3>
+          <div class="legend"><span><i class="sw line s1"></i>LLM agent, long/short</span><span><i class="sw line s2"></i>Buy-and-hold</span></div>
         </div>
-        <div class="chart tall"><canvas id="priceHistory"></canvas></div>
-      </div>
+        <div class="chart"><canvas id="finalWallet" role="img" aria-label="Wallet of the LLM agent and of buy-and-hold on the test window"></canvas></div>
+        <div class="table-wrap"><table class="table" id="finalTable"></table></div>
+        <p class="foot">From the cached decisions in <code>reports/results/llm_agent/</code>: no model runs here. Inkling-2-Mini
+          runs on a local GPU, so the live and replay views below use the multi-agent trader, which runs anywhere. Details: docs/15.</p>
+      </section>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>Agent team vs. buy-and-hold, unseen test window (4h candles)</h2>
-            <div class="legend"><span><i class="sw s1"></i>Agent wallet</span><span><i class="sw s2"></i>Buy-and-hold</span></div>
-          </div>
-          <div class="chart"><canvas id="mainBacktest"></canvas></div>
+      <!-- 1. What is the agent doing right now? -->
+      <section class="card now" aria-label="Right now">
+        <div class="stack">
+          <p class="eyebrow">Bitcoin price · <span id="nowPriceTime"></span></p>
+          <p class="price" id="nowPrice"></p>
+          <p class="secondary num" id="nowChange"></p>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Backtests of the rule-based agents</h2>
-            <span class="hint">$1,000 start · 0.1% fee per trade · default settings</span>
-          </div>
-          <div class="table-wrap"><table class="table" id="backtestTable"></table></div>
-          <p class="foot">Settings were chosen on 2023-01 → 2025-06 only, never on the test window.</p>
+        <div class="agent">
+          <p class="eyebrow" id="nowAgent"></p>
+          <p class="position" id="nowPosition"></p>
+          <p class="why" id="nowWhy"></p>
         </div>
-      </div>
+      </section>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>What the agent team thinks right now (4h)</h2>
-            <span class="hint" id="nowTime"></span>
-          </div>
-          <div id="agentNow"></div>
+      <!-- 2. Did it meet the business criterion? -->
+      <section class="stack" aria-labelledby="headline">
+        <div class="section-head">
+          <p class="eyebrow">Earlier approach: the multi-agent trader · business criterion <span id="criterionInfo"></span></p>
+          <h2 class="headline" id="headline"></h2>
+          <p class="lead" id="headlineDetail"></p>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Crypto Fear &amp; Greed index</h2>
-            <span class="hint">0 = extreme fear · 100 = extreme greed · used by the sentiment analyst</span>
-          </div>
-          <div class="chart"><canvas id="fearGreed"></canvas></div>
-          <p class="foot" id="fgEmpty" hidden>No sentiment data yet - press "Sync now" with internet access.</p>
-        </div>
-      </div>
+        <div class="grid-3" id="verdicts"></div>
+      </section>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>30-day volatility (annualized)</h2>
-            <span class="hint">Volatility clusters - the volatility analyst and the risk team watch it</span>
+      <!-- 3. How does it compare? -->
+      <section class="card" aria-labelledby="compareTitle">
+        <div class="card-head">
+          <div>
+            <h2 id="compareTitle">How the multi-agent trader compares on the unseen test window</h2>
+            <p class="sub" id="compareSub"></p>
           </div>
-          <div class="chart"><canvas id="volatility"></canvas></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Team's ML model (used by the quant analyst)</h2>
-            <span class="hint" id="teamModelHint"></span>
+          <div class="segmented" role="radiogroup" aria-label="Show as">
+            <input type="radio" name="compareView" id="viewCharts" value="charts" checked><label for="viewCharts">Charts</label>
+            <input type="radio" name="compareView" id="viewTable" value="table"><label for="viewTable">Table</label>
           </div>
-          <div class="chart short"><canvas id="teamModel"></canvas></div>
-          <p class="foot" id="teamModelFeatures"></p>
         </div>
-      </div>
+        <div class="legend">
+          <span><i class="sw s1"></i>Agent</span><span><i class="sw s2"></i>Buy-and-hold</span><span><i class="sw s3 outlined"></i>SMA200 rule <span id="smaInfo"></span></span>
+        </div>
+        <div class="grid-2" id="compareCharts">
+          <div class="stack">
+            <h3>Sharpe ratio <span class="small secondary">higher is better</span> <span id="sharpeInfo"></span></h3>
+            <div class="chart"><canvas id="sharpeBars" role="img" aria-label="Sharpe ratio per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="sharpeBarsMissing" hidden></p>
+          </div>
+          <div class="stack">
+            <h3>Worst loss <span class="small secondary">max drawdown, closer to 0 is better</span></h3>
+            <div class="chart"><canvas id="drawdownBars" role="img" aria-label="Max drawdown per candle size: agent, buy-and-hold and SMA200 rule"></canvas></div>
+            <p class="foot" id="drawdownBarsMissing" hidden></p>
+          </div>
+        </div>
+        <div class="table-wrap" id="compareTableWrap" hidden><table class="table" id="compareTable"></table></div>
+      </section>
+
+      <!-- Everything else -->
+      <details class="more">
+        <summary>Details: full results, forward test, replays, the analysts' views, price history</summary>
+        <div class="more-body">
+          <div class="grid-2">
+            <section class="card">
+              <div class="card-head"><h2>Full test-window results</h2><span class="sub" id="fullSub"></span></div>
+              <div class="table-wrap"><table class="table" id="fullTable"></table></div>
+              <p class="foot">The second line is the Sharpe ratio when every trade fills one candle late. Both must beat buy-and-hold to pass.</p>
+            </section>
+            <section class="card">
+              <div class="card-head"><h2>Forward test: two months of new data</h2><span class="sub" id="forwardSub"></span></div>
+              <div class="table-wrap"><table class="table" id="forwardTable"></table></div>
+              <p class="foot" id="forwardNote"></p>
+            </section>
+          </div>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Multi-agent wallet on the unseen test window, 4-hour candles</h2>
+              <div class="legend"><span><i class="sw line s1"></i>Agent</span><span><i class="sw line s2"></i>Buy-and-hold</span><span><i class="sw line s3 dashed"></i>SMA200 rule</span></div>
+            </div>
+            <div class="chart"><canvas id="testWallet" role="img" aria-label="Wallet value of the agent, buy-and-hold and the SMA200 rule on the test window"></canvas></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Each analyst's view now</h2><span class="sub" id="analystsSub"></span></div>
+            <div class="analysts" id="analystsNow"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Replays on recent data</h2><span class="sub">$1,000 start · 0.1% fee per trade</span></div>
+            <div class="table-wrap"><table class="table" id="replayTable"></table></div>
+            <p class="foot" id="builtAt"></p>
+          </section>
+
+          <div class="grid-2">
+            <section class="card">
+              <div class="card-head"><h2>Bitcoin daily close</h2><span class="sub">Log scale · shaded: data after the research snapshot</span></div>
+              <div class="chart"><canvas id="priceHistory" role="img" aria-label="Bitcoin daily close since 2017"></canvas></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h2>Fear &amp; Greed index</h2><span class="sub">0 extreme fear · 100 extreme greed · read by the sentiment analyst</span></div>
+              <div class="chart"><canvas id="fearGreed" role="img" aria-label="Crypto Fear and Greed index, last two years"></canvas>
+                <p class="chart-empty" id="fgEmpty" hidden>No sentiment data yet.</p></div>
+            </section>
+          </div>
+        </div>
+      </details>
     </div>
   </section>
 
   <!-- ============================== TRADING ============================== -->
-  <section id="tab-trading" class="tab-panel">
-    <div class="banner">Paper trading only - a simulated wallet. No real money is used and no order is ever sent to an exchange.
-      The agents are rules, not an LLM: every decision below can be traced line by line.</div>
-
-    <div class="card controls">
+  <section id="tab-trading" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-trading">
+    <p class="lead">The multi-agent trader (the earlier approach, docs/13) deciding candle by candle. The final pick, the single
+      LLM agent, needs a local GPU, so its results are on the Overview, from its cached decisions.</p>
+    <section class="card controls" aria-label="Session controls">
       <div class="field">
-        <label for="mode">Mode</label>
-        <select id="mode">
-          <option value="replay">Replay - stored Binance candles</option>
-          <option value="live">Live - real Binance price, now</option>
-        </select>
+        <span class="label">Mode <span id="modeInfo"></span></span>
+        <div class="segmented" role="radiogroup" aria-label="Mode">
+          <input type="radio" name="mode" id="modeReplay" value="replay" checked><label for="modeReplay">Replay</label>
+          <input type="radio" name="mode" id="modeLive" value="live"><label for="modeLive">Live</label>
+        </div>
       </div>
-      <div class="field">
-        <label for="interval">Candle</label>
-        <select id="interval"></select>
-      </div>
+      <div class="field"><label for="interval">Candle</label><select id="interval"></select></div>
       <div class="field" id="periodField">
         <label for="period">Period</label>
         <select id="period">
@@ -128,128 +208,110 @@
           <option value="90d" selected>Last 90 days</option>
           <option value="180d">Last 180 days</option>
           <option value="365d">Last 365 days</option>
-          <option value="test">Team's test window (2025-07 →)</option>
+          <option value="test">The unseen test window</option>
         </select>
-      </div>
-      <div class="field" id="speedField">
-        <label for="speed">Speed <span id="speedVal">20</span> candles/s</label>
-        <input id="speed" type="range" min="1" max="200" value="20">
-      </div>
-      <div class="field">
-        <label for="cash">Starting wallet ($)</label>
-        <input id="cash" type="number" min="1" value="1000">
-      </div>
-      <div class="field">
-        <label for="riskProfile">Risk profile</label>
-        <select id="riskProfile">
-          <option value="conservative">Conservative</option>
-          <option value="neutral" selected>Neutral</option>
-          <option value="aggressive">Aggressive</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="debateRounds">Debate rounds</label>
-        <select id="debateRounds"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
-      </div>
-      <div class="field">
-        <label for="riskRounds">Risk rounds</label>
-        <select id="riskRounds"><option selected>1</option><option>2</option><option>3</option></select>
-      </div>
-      <div class="field analysts-field">
-        <label>Analyst team</label>
-        <div class="checks" id="analystChecks"></div>
       </div>
       <div class="actions">
-        <button id="startBtn" class="primary">▶ Start agents</button>
-        <button id="stopBtn" class="ghost" disabled>■ Stop</button>
+        <button type="button" id="startBtn" class="btn primary">▶ Start</button>
+        <button type="button" id="stopBtn" class="btn" disabled title="Runs once a session has started">■ Stop</button>
       </div>
-      <p class="foot full" id="presetHint"></p>
-    </div>
+      <div class="run-status" role="status">
+        <span class="run-pill" id="statusPill">idle</span>
+        <span id="statusMsg">Paper trading only: a simulated wallet, no order is ever sent.</span>
+        <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
+      </div>
+      <div id="notes" class="notes"></div>
+      <details class="settings">
+        <summary>More settings: speed, wallet, risk, debate rounds, analysts</summary>
+        <div class="settings-body">
+          <div class="field" id="speedField">
+            <label for="speed">Speed: <span id="speedVal" class="num">20</span> candles per second</label>
+            <input id="speed" type="range" min="1" max="200" value="20">
+          </div>
+          <div class="field"><label for="cash">Starting wallet ($)</label><input id="cash" type="number" min="1" value="1000"></div>
+          <div class="field">
+            <label for="riskProfile">Risk profile</label>
+            <select id="riskProfile">
+              <option value="conservative">Conservative</option>
+              <option value="neutral" selected>Neutral</option>
+              <option value="aggressive">Aggressive</option>
+            </select>
+          </div>
+          <div class="field"><label for="debateRounds">Debate rounds</label>
+            <select id="debateRounds"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+          <div class="field"><label for="riskRounds">Risk rounds</label>
+            <select id="riskRounds"><option selected>1</option><option>2</option><option>3</option></select></div>
+          <div class="field">
+            <span class="label">Analysts</span>
+            <div class="checks" id="analystChecks"></div>
+            <p class="small secondary" id="newsNote" hidden></p>
+          </div>
+          <p class="small secondary" id="presetHint"></p>
+        </div>
+      </details>
+    </section>
 
-    <div class="status-row">
-      <span class="pill" id="statusPill">idle</span>
-      <span id="statusMsg" class="status-msg">Choose a mode and press Start.</span>
-      <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
-    </div>
-    <div id="notes" class="notes"></div>
+    <section class="card stats" id="tradeStats" aria-label="Wallet"></section>
 
-    <div class="kpis" id="tradeKpis"></div>
-
-    <div class="card">
+    <section class="card">
       <div class="card-head">
-        <h2>Bitcoin price and the agents' trades</h2>
-        <div class="legend">
-          <span><i class="sw s1"></i>BTC price (real)</span>
-          <span><i class="sw s3 dashed"></i>Active stop-loss</span>
-          <span><b class="mk buy">▲</b>Buy</span><span><b class="mk sell">▼</b>Sell</span>
+        <h2>Bitcoin price and the agent's trades</h2>
+        <div class="legend" id="priceLegend">
+          <span data-series="price" hidden><i class="sw line s1"></i>Price</span>
+          <span data-series="before" hidden><i class="sw line ink"></i>Before the session</span>
+          <span data-series="stop" hidden><i class="sw line dashed"></i>Stop-loss</span>
+          <span data-series="buy" hidden>▲ Buy</span><span data-series="sell" hidden>▼ Sell</span>
         </div>
       </div>
-      <div class="chart tall"><canvas id="liveChart"></canvas></div>
-    </div>
+      <div class="chart tall"><canvas id="liveChart" role="img" aria-label="Bitcoin price with the agent's buys and sells"></canvas>
+        <p class="chart-hint" id="liveEmpty">Press Start to watch the agent trade</p></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Decisions <span class="small secondary">newest first · open one to see how it was made</span></h2>
+        <div class="segmented" role="radiogroup" aria-label="Show">
+          <input type="radio" name="timelineView" id="tlChanges" value="changes" checked><label for="tlChanges">Trades and rating changes</label>
+          <input type="radio" name="timelineView" id="tlAll" value="all"><label for="tlAll">Every candle</label>
+        </div>
+      </div>
+      <ol class="timeline changes-only" id="timeline"><li class="muted" id="timelineEmpty">No decision yet.</li></ol>
+    </section>
 
     <div class="grid-2">
-      <div class="card">
+      <section class="card">
         <div class="card-head">
-          <h2>Debate conviction (bull − bear)</h2>
-          <div class="legend"><span><i class="sw s1"></i>Smoothed (rated)</span><span><i class="sw s4"></i>Per candle</span></div>
+          <h2>Bull vs. bear balance <span id="convictionInfo"></span></h2>
+          <div class="legend"><span><i class="sw line s1"></i>Smoothed</span><span><i class="sw line ink"></i>Per candle</span></div>
         </div>
-        <div class="chart"><canvas id="convictionChart"></canvas></div>
-        <p class="foot">Above +0.40 Buy · +0.15 Overweight · between: Hold · −0.15 Underweight · −0.40 Sell.</p>
-      </div>
-      <div class="card">
+        <div class="chart"><canvas id="convictionChart" role="img" aria-label="Debate conviction over time"></canvas></div>
+      </section>
+      <section class="card">
         <div class="card-head">
-          <h2>Wallet value</h2>
-          <div class="legend"><span><i class="sw s1"></i>Agent team</span><span><i class="sw s2"></i>Buy-and-hold</span></div>
+          <h2>Wallet vs. buy-and-hold</h2>
+          <div class="legend"><span><i class="sw line s1"></i>Agent</span><span><i class="sw line s2"></i>Buy-and-hold</span></div>
         </div>
-        <div class="chart"><canvas id="walletChart"></canvas></div>
-      </div>
+        <div class="chart"><canvas id="walletChart" role="img" aria-label="Wallet value of the agent and of buy-and-hold"></canvas></div>
+      </section>
     </div>
 
-    <div class="card">
-      <div class="card-head">
-        <h2>Agent pipeline</h2>
-        <span class="hint" id="pipelineHint">The latest decision. Click any row of the decision log to inspect it.</span>
-      </div>
-      <div id="pipeline" class="pipeline"><p class="muted">No decision yet.</p></div>
-    </div>
-
-    <div class="grid-2 wide-right">
-      <div class="card">
-        <div class="card-head">
-          <h2>Memory: who has been right?</h2>
-          <span class="hint">Each decision is settled 6 candles later; hit rates re-weight the analysts</span>
-        </div>
-        <div class="chart short"><canvas id="memoryChart"></canvas></div>
-        <ul class="lessons" id="lessons"></ul>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h2>BTC share of the wallet</h2>
-        </div>
-        <div class="chart short"><canvas id="exposureChart"></canvas></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h2>Decision log</h2>
-        <span class="hint">Newest first · click a row to open its full pipeline</span>
-      </div>
-      <div class="table-wrap"><table class="table log" id="logTable">
-        <thead><tr><th>Time</th><th>Price</th><th>Rating</th><th>Conviction</th><th>Action</th><th>BTC share</th><th>Wallet</th><th>Portfolio manager</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
-    </div>
+    <details class="more">
+      <summary>Details: BTC share over time, and which analysts have been right</summary>
+      <div class="more-body"><div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>BTC share of the wallet</h2></div>
+          <div class="chart"><canvas id="exposureChart" role="img" aria-label="Share of the wallet held in Bitcoin"></canvas></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Who has been right?</h2><span class="sub">Settled 6 candles later; hit rates re-weight the analysts</span></div>
+          <div class="chart"><canvas id="memoryChart" role="img" aria-label="Hit rate of each analyst"></canvas></div>
+          <ul class="plain-list" id="lessons"></ul>
+        </section>
+      </div></div>
+    </details>
   </section>
 
-  <!-- ============================== FIGURES ============================== -->
-  <section id="tab-figures" class="tab-panel">
-    <p class="muted">Every figure exported by the notebooks into <code>reports/figures/</code>. Click to enlarge.</p>
-    <div id="gallery"></div>
-  </section>
 </main>
 
-<div id="lightbox" class="lightbox" hidden><img alt=""><p></p></div>
-<script src="/static/app.js"></script>
 </body>
 </html>

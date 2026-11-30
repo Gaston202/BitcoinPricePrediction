@@ -5,39 +5,69 @@ An ML model trained on historical Binance OHLCV data predicts the direction of B
 An AI agent combines those predictions with news sentiment and market indicators to make
 allocation decisions, and the strategy is evaluated through a historical backtest.
 
-The project follows **CRISP-DM**. Current status (2026-11-23): **Phases 1–5 are complete**, with four modeling
-iterations and a fully evaluated trading agent. The selected direction model is **1h, binary (up/down), LightGBM, Platt-calibrated**. It beats the
-majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small: about 54% hourly
-accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. Trading performance (the
-business criterion) is the agent's job: a **hybrid multi-agent team** modelled on
-[TradingAgents](https://github.com/TauricResearch/TradingAgents) trades a $1,000 paper wallet on data kept up to date
-from Binance. An open-weights LLM only reads the daily news; every trade and risk limit is an explicit rule.
+The project follows **CRISP-DM**. Current status (2026-11-30): **Phases 1–5 are complete**, plus a forward test on
+data published after every choice was made.
 
-**Business criterion verdict:** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.04 vs −0.32)
-and 1D candles (+0.18 vs −0.34), not on 1h, and its max drawdown is −16 to −20% instead of −53%. The difference is
-not statistically significant, and a simple 200-candle moving-average filter does as well or better. Details:
-[`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md);
-news: [`docs/12`](docs/12_news_sentiment.md).
+**Final pick: a single LLM agent** ([`docs/15`](docs/15_llm_single_agent.md)). Inkling-2-Mini, run on a local GPU,
+decides every hour (LONG, SHORT through a 1x perpetual, FLAT or HOLD) from an anonymised brief: trend, on-chain,
+sentiment, scrubbed headlines and the team's ML models. On the unseen test window (2025-07-09 → 2026-09-30) it
+passes the business criterion: **Sharpe 1.52 vs −0.31 for buy-and-hold**, +82% vs −23%, worst loss −22% vs −54%,
+13 position changes, also with fills one candle late, and **p = 0.03**, the only significant result in the project.
+Limits: one prompt and one falling-market window; the model recognises the era (but not what came next), so live
+paper trading is the clean exam. Most of its return follows the daily trend; what it adds is patience and judged
+exits. The rule strategies on the ML models fail at retail fees ([`docs/14`](docs/14_rule_strategy.md)).
 
+**What was built before it.** An ML model predicts the direction of the next 1h candle (**binary, LightGBM, Platt-calibrated**).
+It beats the majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small:
+about 54% hourly accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. A **hybrid
+multi-agent trader** modelled on [TradingAgents](https://github.com/TauricResearch/TradingAgents) trades a $1,000
+paper wallet on data kept up to date from Binance: seven analysts (trend, momentum, volatility, volume, market
+sentiment, the LightGBM as "quant analyst", and daily news read by an open-weights LLM), a bull/bear debate, a
+trader, a risk team and a portfolio manager. Every trade and risk limit is an explicit rule.
+
+**What the selected agents actually use.** The analyst team of each candle size was chosen on the development
+period only (2023-01 → 2025-06):
+
+| Candles | Selected team | ML model (quant analyst) | News |
+|---|---|---|---|
+| 1h | trend, momentum, volatility, volume, sentiment | yes | no |
+| 4h | trend, momentum, volatility, volume, sentiment, news | no | word-list (lexicon) scores, not the LLM |
+| 1D | trend, momentum, volatility, volume | no | no |
+
+The ML model only runs in the 1h agent, which fails the business criterion, and the team that reads LLM-scored news
+ranked last on every candle size, so it was not selected. **The agent that passes is rule-based.** News has no
+predictive value on its own ([`docs/12`](docs/12_news_sentiment.md)).
+
+**The multi-agent trader's verdict (the earlier approach):** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32),
+also when every trade is filled one candle later. On 1D candles (+0.18 vs −0.34) the pass disappears with that delay
+(−1.04), so it does not count, and 1h fails. **No difference is statistically significant**, the Probabilistic
+Sharpe Ratio finds no evidence of a positive true Sharpe on the test window, and **a one-line 200-candle moving-average
+filter does as well or better** in 5 of 6 out-of-sample cases. The agent's clear benefit is risk: a max drawdown of
+−16 to −20% instead of −53%. A **forward test** of the frozen configuration (2026-10-01 → 11-29, BTC −28 to −30%) is
+consistent: the agents lost 2–7% (none of the wins over buy-and-hold is convincing), and holding cash beat everything.
+Details: [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md); design: [`docs/11`](docs/11_rule_based_agents.md).
 
 > **Just want to run it?** Step-by-step commands and the full list of tools: [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
-> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Tests: `make test`; the whole agent
-> evaluation: `make agent`.
+> In short: `pip install -r requirements.txt`, then `python -m dashboard`. Online: `render.yaml` (Render, free plan).
+> Tests and the whole agent evaluation need `pip install -r requirements-dev.txt`, then `make test` / `make agent`.
 >
-> **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 16-page beginner-friendly guide
-> from feature engineering to the final models, with every key figure explained.
+> **New to the project?** Read [`docs/project_guide.pdf`](docs/project_guide.pdf): a 22-page beginner-friendly guide
+> from feature engineering to the trading agent, the news study and the honest verdict, with every key figure explained.
+> For the data steps (notebooks 01-04) in plain words, see the [beginner's guide](docs/00_beginner_guide.md).
+>
+> **Defense material:** [demo script](docs/defense/demo_script.md) and [jury Q&A](docs/defense/jury_qa.md).
 
 ## Quick start
 
-Requires Python ≥ 3.11.
+Requires Python 3.12 (`.python-version`).
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate           # Windows (Git Bash): source .venv/Scripts/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # the app (requirements.txt) + notebooks, research and test tools
 
 pytest                              # unit tests: gap policy, outliers, resampling, labels, features, baselines
-jupyter notebook notebooks/         # run the notebooks in order, 01 → 07
+jupyter notebook notebooks/         # run the notebooks in order, 01 → 09
 ```
 
 The raw data snapshot is already in `data/raw/`, so **you do not need to download anything**.
@@ -81,6 +111,7 @@ data/
   interim/      cleaned 1h / 4h / 1D data (generated, gitignored)
   external/     frozen funding, Fear & Greed, news headlines and their sentiment scores (committed)
 docs/
+  00_beginner_guide.md           notebooks 01-04 explained for a newcomer: what, why, what we found
   01_business_understanding.md   objectives, success criteria, decisions log
   02_data_understanding.md       data quality and EDA findings
   04_data_preparation.md         label, split, 43 candidates, selection (16 kept) and why, PCA
@@ -92,9 +123,13 @@ docs/
   10_modeling_handoff.md         2026-11-18 handoff (historical)
   11_rule_based_agents.md        hybrid multi-agent trader (design, rules, bug fixes), data updater
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
-  13_agent_evaluation.md         business criterion: baselines, bootstrap tests, ablation, sensitivity
+  13_agent_evaluation.md         business criterion: baselines, bootstrap, deflated Sharpe, ablation, sensitivity,
+                                  forward test, trend-backbone experiment
   14_rule_strategy.md            rules on the ML models: Binance fees, break-even fee, trend + ML overlays
   15_llm_single_agent.md         single LLM agent (on-chain, news, ML inputs): leakage probe, test-window results
+  ML_models_explained.pdf        the ML models explained
+  defense/                       demo script and jury Q&A for the oral defense
+  project_guide.pdf              the whole project in one document
 notebooks/
   01_data_collection.ipynb       source, metadata, data dictionary
   02_data_quality.ipynb          gaps, gap policy, outliers, resampling (EDA items 1, 5)
@@ -123,25 +158,30 @@ src/
                                   interactions), chronological split
   features/selection.py          train-only feature selection (ANOVA, MI, correlation) and PCA
   evaluation/baselines.py        majority, persistence, buy-and-hold metrics
-  evaluation/strategy.py         predicted-label -> position backtest vs. buy-and-hold
   evaluation/criteria.py         formal yes/no checks against the docs/01 success criteria
   evaluation/portfolio.py        paper-wallet simulation, 7 baseline strategies, Sharpe/Sortino/drawdown,
                                   paired block-bootstrap Sharpe test
   evaluation/agent_backtest.py   windows, frozen market data, running the agent on a window
-  evaluation/agent_experiments.py preset tuning, team selection, evaluation, ablation, sensitivity
+  evaluation/agent_experiments.py preset tuning, team selection, evaluation, ablation, sensitivity, trend backbone
+  evaluation/deflated_sharpe.py  probabilistic and deflated Sharpe ratios (multiple-testing correction)
+  evaluation/forward_test.py     frozen config + frozen inputs + run on the data after the snapshot
   evaluation/news_analysis.py    does news predict returns? (Spearman, Granger, event study)
   features/short_term.py         fast indicators, candle shape, intraday-from-1h features, candidate_pool
+  features/indicators.py         the papers' standard indicators, for the feature-set comparison (notebook 05)
   features/targets.py            binary / vol-scaled 3-class / triple-barrier targets
   modeling/train.py              9 candidate classifiers, ensembles, model-choice manifest
   modeling/tuning.py             Optuna search spaces
+  modeling/walk_forward.py       the four test windows and the per-window direction experiment
   modeling/multi_horizon.py      walk-forward: per-window selection, calibration, metrics, bootstrap, baselines
   modeling/range_model.py        next-day high/low regression (HAR + ML), 1D
   modeling/price_targets.py      next-bar high/low price levels with conformal bands, 5-day return (1h/4h)
+  visualization/style.py         shared chart style
+  visualization/final_figures.py report figures no notebook exports (agent pipeline, verdict, forward test)
 scripts/                         runnable experiments (direction, multi-horizon, range, agent evaluation)
 reports/results/                 saved experiment outputs read by notebooks 05-07
 dashboard/                       admin dashboard (python -m dashboard): FastAPI + Chart.js
-  visualization/style.py         shared chart style
 tests/                           pytest suite (runs in CI: .github/workflows/tests.yml)
+tools/guide/                     builder of docs/project_guide.pdf (see its README)
 Makefile                         one-command pipeline: make test / data / news / sentiment / agent / notebooks
 ```
 
@@ -234,8 +274,9 @@ python -m src.data.update --watch   # or keep the data up to date from a termina
   testable rules.
 * **Always up to date.** Each sync downloads only the candles that closed since the last one, plus futures funding
   rates and the Fear & Greed index. The frozen snapshot stays untouched for the notebooks.
-* **Dashboard.** Replay any period (including the newly synced data) or trade live on 1m-4h candles, and inspect every
-  decision's full pipeline. Paper trading only.
+* **Dashboard.** The Overview opens with the final pick's result (from its cached decisions), then the multi-agent
+  verdict. The multi-agent trader can replay any period (including the newly synced data) or trade live on 1m-4h
+  candles, with every decision's full pipeline. Paper trading only.
 
 Details and design choices: [`docs/11_rule_based_agents.md`](docs/11_rule_based_agents.md); evaluation:
 [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md).

@@ -18,8 +18,14 @@ from tests.test_indicators import _ohlcv
 
 
 def test_targets_are_next_day_high_and_low_relative_to_todays_close():
-    df = pd.DataFrame({"open": [100.0, 101.0, 99.0], "high": [102.0, 105.0, 100.0],
-                       "low": [98.0, 97.0, 95.0], "close": [100.0, 103.0, 96.0]})
+    df = pd.DataFrame(
+        {
+            "open": [100.0, 101.0, 99.0],
+            "high": [102.0, 105.0, 100.0],
+            "low": [98.0, 97.0, 95.0],
+            "close": [100.0, 103.0, 96.0],
+        }
+    )
     t = range_targets(df)
     assert list(t.columns) == TARGETS
     assert t["up_next"].iloc[0] == pytest.approx(np.log(105 / 100))
@@ -33,7 +39,7 @@ def test_range_features_never_look_ahead():
     t = 200
     base = range_features(df)
     shocked = df.copy()
-    shocked.iloc[t + 1:, :] *= 2.0
+    shocked.iloc[t + 1 :, :] *= 2.0
     pd.testing.assert_frame_equal(base.iloc[: t + 1], range_features(shocked).iloc[: t + 1])
 
 
@@ -44,8 +50,7 @@ def test_range_features_lag1_equals_todays_realised_moves():
     i = 30
     assert f["up_move_lag1"].iloc[i] == pytest.approx(np.log(df["high"].iloc[i] / df["close"].iloc[i - 1]))
     assert f["down_move_lag1"].iloc[i] == pytest.approx(np.log(df["low"].iloc[i] / df["close"].iloc[i - 1]))
-    assert f["hl_range_5d"].iloc[i] == pytest.approx(
-        np.log(df["high"] / df["low"]).iloc[i - 4: i + 1].mean())
+    assert f["hl_range_5d"].iloc[i] == pytest.approx(np.log(df["high"] / df["low"]).iloc[i - 4 : i + 1].mean())
 
 
 def test_build_range_dataset_is_finite_and_has_targets():

@@ -59,11 +59,14 @@ def rolling_volatility(returns: pd.Series, windows: tuple[int, ...] = VOL_WINDOW
 def true_range(df: pd.DataFrame) -> pd.Series:
     """Largest of today's high-low range and the gap from yesterday's close."""
     prev_close = df["close"].shift(1)
-    ranges = pd.concat([
-        df["high"] - df["low"],
-        (df["high"] - prev_close).abs(),
-        (df["low"] - prev_close).abs(),
-    ], axis=1)
+    ranges = pd.concat(
+        [
+            df["high"] - df["low"],
+            (df["high"] - prev_close).abs(),
+            (df["low"] - prev_close).abs(),
+        ],
+        axis=1,
+    )
     return ranges.max(axis=1)
 
 
@@ -79,8 +82,9 @@ def rsi(close: pd.Series, window: int = RSI_WINDOW) -> pd.Series:
     return 100 - 100 / (1 + avg_gain / avg_loss)
 
 
-def volume_features(df: pd.DataFrame, z_window: int = VOLUME_Z_WINDOW,
-                    ratio_window: int = VOLUME_RATIO_WINDOW) -> pd.DataFrame:
+def volume_features(
+    df: pd.DataFrame, z_window: int = VOLUME_Z_WINDOW, ratio_window: int = VOLUME_RATIO_WINDOW
+) -> pd.DataFrame:
     """Relative volume measures plus the taker-buy ratio.
 
     The raw (log) volume level is deliberately not a feature: it trends upward over
@@ -90,11 +94,13 @@ def volume_features(df: pd.DataFrame, z_window: int = VOLUME_Z_WINDOW,
     log_volume = np.log1p(df["volume"])
     roll_mean = log_volume.rolling(z_window).mean()
     roll_std = log_volume.rolling(z_window).std()
-    return pd.DataFrame({
-        "volume_z": (log_volume - roll_mean) / roll_std,
-        "volume_ratio": df["volume"] / df["volume"].rolling(ratio_window).mean(),
-        "taker_buy_ratio": taker_buy_ratio(df),
-    })
+    return pd.DataFrame(
+        {
+            "volume_z": (log_volume - roll_mean) / roll_std,
+            "volume_ratio": df["volume"] / df["volume"].rolling(ratio_window).mean(),
+            "taker_buy_ratio": taker_buy_ratio(df),
+        }
+    )
 
 
 def trend_features(close: pd.Series, ma_windows: tuple[int, ...] = MA_WINDOWS) -> pd.DataFrame:
@@ -112,11 +118,14 @@ def calendar_features(index: pd.DatetimeIndex) -> pd.DataFrame:
     """
     dow = index.day_of_week
     angle = 2 * np.pi * dow / DAYS_PER_WEEK
-    return pd.DataFrame({
-        "dow_sin": np.sin(angle),
-        "dow_cos": np.cos(angle),
-        "is_weekend": dow.isin(WEEKEND_DAYS).astype(int),
-    }, index=index)
+    return pd.DataFrame(
+        {
+            "dow_sin": np.sin(angle),
+            "dow_cos": np.cos(angle),
+            "is_weekend": dow.isin(WEEKEND_DAYS).astype(int),
+        },
+        index=index,
+    )
 
 
 def interaction_features(features: pd.DataFrame) -> pd.DataFrame:
@@ -125,39 +134,47 @@ def interaction_features(features: pd.DataFrame) -> pd.DataFrame:
     ret1_x_volz: yesterday's move weighted by how unusual its volume was.
     mom7_x_volratio: the 7-day trend weighted by whether volatility is rising or falling.
     """
-    return pd.DataFrame({
-        "ret1_x_volz": features["ret_lag1"] * features["volume_z"],
-        "mom7_x_volratio": features["mom_7d"] * features["vol_ratio"],
-    })
+    return pd.DataFrame(
+        {
+            "ret1_x_volz": features["ret_lag1"] * features["volume_z"],
+            "mom7_x_volratio": features["mom_7d"] * features["vol_ratio"],
+        }
+    )
 
 
 def feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
     """Every candidate feature, no label, one row per candle, NaN/inf kept as NaN.
 
-    Used by the live trading agent, where the newest candle has no label yet;
-    build_features() is exactly this plus the label and the NaN drop.
+    For candles that have no label yet (the newest ones); build_features() is exactly
+    this plus the label and the NaN drop.
     """
     close = df["close"]
     ret_1 = log_returns(close)
     vol = rolling_volatility(ret_1)
-    features = pd.concat([
-        lagged_returns(close),
-        momentum(close),
-        vol,
-        pd.DataFrame({
-            f"atr_{ATR_WINDOW}": average_true_range(df) / close,
-            "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
-        }),
-        trend_features(close),
-        volume_features(df),
-        calendar_features(df.index),
-    ], axis=1)
+    features = pd.concat(
+        [
+            lagged_returns(close),
+            momentum(close),
+            vol,
+            pd.DataFrame(
+                {
+                    f"atr_{ATR_WINDOW}": average_true_range(df) / close,
+                    "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
+                }
+            ),
+            trend_features(close),
+            volume_features(df),
+            calendar_features(df.index),
+        ],
+        axis=1,
+    )
     features = pd.concat([features, interaction_features(features)], axis=1)
     return features.replace([np.inf, -np.inf], np.nan)
 
 
-def build_features(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
-                   flat_threshold: float = FLAT_THRESHOLD) -> pd.DataFrame:
+def build_features(
+    df: pd.DataFrame, horizon: int = LABEL_HORIZON, flat_threshold: float = FLAT_THRESHOLD
+) -> pd.DataFrame:
     """Assemble every candidate feature + the label for one clean OHLCV frame (e.g. 1D candles).
 
     Rows with any NaN or infinite value (warm-up window, trailing horizon,
@@ -170,33 +187,11 @@ def build_features(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
     return features.dropna()
 
 
-def _build_features_reference(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
-                              flat_threshold: float = FLAT_THRESHOLD) -> pd.DataFrame:
-    """Original single-function implementation, kept only so tests can prove
-    build_features() is unchanged by the feature_matrix() refactor."""
-    close = df["close"]
-    ret_1 = log_returns(close)
-    vol = rolling_volatility(ret_1)
-    features = pd.concat([
-        lagged_returns(close),
-        momentum(close),
-        vol,
-        pd.DataFrame({
-            f"atr_{ATR_WINDOW}": average_true_range(df) / close,
-            "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
-        }),
-        trend_features(close),
-        volume_features(df),
-        calendar_features(df.index),
-    ], axis=1)
-    features = pd.concat([features, interaction_features(features)], axis=1)
-    fwd = forward_log_return(close, horizon)
-    features["label"] = direction_label(fwd, flat_threshold)
-    return features.replace([np.inf, -np.inf], np.nan).dropna()
-
-
 def chronological_split(
-    df: pd.DataFrame, train_frac: float = 0.7, val_frac: float = 0.15, embargo: int = LABEL_HORIZON,
+    df: pd.DataFrame,
+    train_frac: float = 0.7,
+    val_frac: float = 0.15,
+    embargo: int = LABEL_HORIZON,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Split a time-ordered frame into train/val/test by position, never shuffled.
 
@@ -209,6 +204,6 @@ def chronological_split(
     train_end = int(n * train_frac)
     val_end = train_end + int(n * val_frac)
     train = df.iloc[: max(train_end - embargo, 0)]
-    val = df.iloc[train_end: max(val_end - embargo, train_end)]
+    val = df.iloc[train_end : max(val_end - embargo, train_end)]
     test = df.iloc[val_end:]
     return train, val, test

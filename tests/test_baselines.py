@@ -2,8 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation.baselines import (majority_baseline, max_drawdown,
-                                      periods_per_year, persistence_baseline)
+from src.evaluation.baselines import majority_baseline, max_drawdown, periods_per_year, persistence_baseline
 
 
 def test_majority_baseline_picks_most_common_class():

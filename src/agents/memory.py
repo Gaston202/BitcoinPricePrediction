@@ -17,6 +17,12 @@ from pathlib import Path
 import numpy as np
 
 VOTE_THRESHOLD = 0.1  # |score| below this is not a directional call
+PRIOR_HITS, PRIOR_CALLS = 2, 4  # Laplace smoothing: every analyst starts at 2 hits out of 4 (50%)
+MIN_CALLS = 10  # fewer settled calls than this: too early to judge an analyst
+TRUST_SLOPE = 4  # weight multiplier = 1 + (hit rate - 50%) x this, clipped to the range below
+MULTIPLIER_RANGE = (0.5, 1.5)
+TRUSTED_ABOVE, DOUBTED_BELOW = 0.53, 0.47  # hit rates the lessons call "trusted more" / "trusted less"
+RATING_DIRECTION = {"Buy": 1, "Overweight": 1, "Underweight": -1, "Sell": -1}  # Hold makes no directional call
 
 
 @dataclass
@@ -33,11 +39,11 @@ class DecisionMemory:
     holding_bars: int = 6
     window: int = 200
     log_path: Path | None = None
-    pending: deque = field(default_factory=deque)
-    settled: deque = field(default_factory=deque)
+    pending: deque[Pending] = field(default_factory=deque)
+    settled: deque[dict] = field(default_factory=deque)
     lessons: list[str] = field(default_factory=list)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.settled = deque(self.settled, maxlen=self.window)
         self._rates: dict[str, dict] | None = None  # cache, invalidated whenever a decision settles
 
@@ -50,10 +56,15 @@ class DecisionMemory:
             p = self.pending.popleft()
             ret = price / p.price - 1
             hits = {a: bool(np.sign(v) == np.sign(ret)) for a, v in p.votes.items() if abs(v) >= VOTE_THRESHOLD}
-            rating_dir = {"Buy": 1, "Overweight": 1, "Underweight": -1, "Sell": -1}.get(p.rating, 0)
-            rec = {"timestamp": p.timestamp, "settled_at": timestamp, "rating": p.rating,
-                   "return": ret, "hits": hits,
-                   "rating_correct": None if rating_dir == 0 else bool(np.sign(ret) == rating_dir)}
+            rating_dir = RATING_DIRECTION.get(p.rating, 0)
+            rec = {
+                "timestamp": p.timestamp,
+                "settled_at": timestamp,
+                "rating": p.rating,
+                "return": ret,
+                "hits": hits,
+                "rating_correct": None if rating_dir == 0 else bool(np.sign(ret) == rating_dir),
+            }
             self.settled.append(rec)
             done.append(rec)
             if self.log_path:
@@ -78,13 +89,15 @@ class DecisionMemory:
                 stats.setdefault(a, [0, 0])
                 stats[a][0] += int(hit)
                 stats[a][1] += 1
-        return {a: {"hits": h, "calls": n, "hit_rate": (h + 2) / (n + 4)} for a, (h, n) in stats.items()}
+        return {
+            a: {"hits": h, "calls": n, "hit_rate": (h + PRIOR_HITS) / (n + PRIOR_CALLS)} for a, (h, n) in stats.items()
+        }
 
     def weight_multiplier(self, analyst: str) -> float:
         s = self.hit_rates().get(analyst)
-        if not s or s["calls"] < 10:
+        if not s or s["calls"] < MIN_CALLS:
             return 1.0
-        return float(np.clip(1 + (s["hit_rate"] - 0.5) * 4, 0.5, 1.5))
+        return float(np.clip(1 + (s["hit_rate"] - 0.5) * TRUST_SLOPE, *MULTIPLIER_RANGE))
 
     def rating_accuracy(self) -> float | None:
         calls = [r["rating_correct"] for r in self.settled if r["rating_correct"] is not None]
@@ -94,10 +107,15 @@ class DecisionMemory:
         rates = self.hit_rates()
         lessons = []
         for a, s in sorted(rates.items(), key=lambda kv: -kv[1]["hit_rate"]):
-            if s["calls"] < 10:
+            if s["calls"] < MIN_CALLS:
                 continue
-            verdict = ("trusted more" if s["hit_rate"] > 0.53 else "trusted less" if s["hit_rate"] < 0.47
-                       else "kept at normal weight")
+            verdict = (
+                "trusted more"
+                if s["hit_rate"] > TRUSTED_ABOVE
+                else "trusted less"
+                if s["hit_rate"] < DOUBTED_BELOW
+                else "kept at normal weight"
+            )
             lessons.append(f"{a}: right {s['hits']}/{s['calls']} times ({s['hit_rate']:.0%}) -> {verdict}.")
         acc = self.rating_accuracy()
         if acc is not None:

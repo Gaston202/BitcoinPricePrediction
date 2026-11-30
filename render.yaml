@@ -1,0 +1,20 @@
+# Render Blueprint: the admin dashboard on Render's native Python runtime (no Docker), free plan.
+# Setup steps: HOW_TO_RUN.md, "Deploy (Render)". The Python version comes from .python-version.
+services:
+  - type: web
+    name: btc-agent-trader
+    runtime: python
+    # Frankfurt: Binance answers HTTP 451 to US regions, and Live mode reads Binance prices.
+    region: frankfurt
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn dashboard.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/data/status
+    autoDeploy: false  # deploy by hand from the Render dashboard, never on every push
+    envVars:
+      # Replay from the committed data: no background download from Binance...
+      - key: BTC_SYNC
+        value: "0"
+      # ...and no "Sync now" button: every visitor sees the same data.
+      - key: BTC_ALLOW_SYNC
+        value: "0"

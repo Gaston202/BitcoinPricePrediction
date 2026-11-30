@@ -45,8 +45,12 @@ def test_missing_inputs_never_open_a_position():
 
 def test_targets_use_no_future_rows():
     rng = np.random.default_rng(0)
-    seg = _seg(100 * np.exp(np.cumsum(rng.normal(0, 0.005, 300))), rng.uniform(0.4, 0.62, 300),
-               lo=-rng.uniform(0.002, 0.01, 300), hi=rng.uniform(0.002, 0.01, 300))
+    seg = _seg(
+        100 * np.exp(np.cumsum(rng.normal(0, 0.005, 300))),
+        rng.uniform(0.4, 0.62, 300),
+        lo=-rng.uniform(0.002, 0.01, 300),
+        hi=rng.uniform(0.002, 0.01, 300),
+    )
     full = rs.rule_targets(seg, 0.55, 0.48, 2)
     cut = rs.rule_targets(seg.iloc[:150], 0.55, 0.48, 2)
     pd.testing.assert_series_equal(full.iloc[:150], cut)

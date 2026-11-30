@@ -20,7 +20,7 @@ def test_actions_map_to_positions_and_hold_keeps():
 def test_short_profits_when_price_falls_and_pays_fees_once():
     close = _close([100, 90, 80])
     sim = simulate_positions(close, pd.Series(-1.0, index=close.index), "1D", fee=0.001)
-    assert sim["trades"].iloc[-1] == 1                      # no rebalancing while the short is held
+    assert sim["trades"].iloc[-1] == 1  # no rebalancing while the short is held
     eq0 = 1000 * (1 - 0.001)
     assert sim["equity"].iloc[-1] == pytest.approx(1000 + 1000 * (100 - 80) / 100 - 1000 * 0.001, rel=1e-6)
     assert sim["exposure"].iloc[0] == pytest.approx(-1000 / eq0, rel=1e-3)
@@ -28,7 +28,7 @@ def test_short_profits_when_price_falls_and_pays_fees_once():
 
 def test_short_receives_positive_funding():
     close = _close([100, 100, 100])
-    fund = pd.Series([0.001], index=[close.index[1] + pd.Timedelta("12h")])   # inside the 2nd candle
+    fund = pd.Series([0.001], index=[close.index[1] + pd.Timedelta("12h")])  # inside the 2nd candle
     sim = simulate_positions(close, pd.Series(-1.0, index=close.index), "1D", funding=fund, fee=0.0)
     assert sim["equity"].iloc[-1] == pytest.approx(1001.0)
 

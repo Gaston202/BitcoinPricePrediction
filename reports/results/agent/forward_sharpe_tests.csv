@@ -1,0 +1,13 @@
+interval,agent,execution,versus,sharpe_diff,ci_low,ci_high,p_value
+1D,agent:core,same candle,buy_and_hold,3.00578,-0.683163,7.32735,0.062
+1D,agent:core,same candle,sma200_filter,0.95006,-1.2321,4.16717,0.23
+1D,agent:core,next candle,buy_and_hold,3.33269,-0.269063,7.77078,0.042
+1D,agent:core,next candle,sma200_filter,1.27697,-0.931276,4.51586,0.148
+1h,agent:core+sentiment,same candle,buy_and_hold,1.3238,-2.48689,5.6714,0.273
+1h,agent:core+sentiment,same candle,sma200_filter,3.11444,0.237881,7.07539,0.014
+1h,agent:core+sentiment,next candle,buy_and_hold,1.99601,-1.61357,6.00883,0.157
+1h,agent:core+sentiment,next candle,sma200_filter,3.78665,0.815564,7.50468,0.004
+4h,agent:hybrid_lexicon,same candle,buy_and_hold,2.32019,-3.98723,8.53552,0.238
+4h,agent:hybrid_lexicon,same candle,sma200_filter,1.17529,-2.53479,4.91205,0.337
+4h,agent:hybrid_lexicon,next candle,buy_and_hold,3.12955,-2.64682,9.33179,0.142
+4h,agent:hybrid_lexicon,next candle,sma200_filter,1.98465,-1.23825,5.87417,0.136

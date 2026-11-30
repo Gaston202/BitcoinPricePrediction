@@ -37,17 +37,19 @@ results (2026-11-23; `notebooks/08`, `docs/11`–`15`).
 | **Next-bar high/low is predictable as price levels:** HAR beats the 20-bar average by 2–7%, and the band median by 11–13%. Conformal 10/90% bands are breached 8.7–9.9% of the time (target 10%). Saved in `src/modeling/selected_price_model.json` | `docs/06` §8 |
 | **No 5-day forecast from price:** predicting a 5-day return of zero beats every model | `docs/06` §8 |
 
-## 2c. Agent, news and the business criterion (2026-11-23)
+## 2c. Agent, news and the business criterion (updated 2026-11-29)
 
 | Finding | Evidence |
 |---|---|
-| **Business criterion met on 4h and 1D candles, not on 1h — but not convincingly.** Test-window Sharpe: 4h −0.04 and 1D +0.18 vs −0.32 / −0.34 for buy-and-hold; 1h −1.17 vs −0.31 | `docs/13` §3–4 |
-| **No difference is statistically significant** (paired block bootstrap, p = 0.26–0.39 on the test window) | `docs/13` §3 |
-| **A one-line SMA200 trend filter does as well or better** (higher Sharpe in 5 of 6 out-of-sample cases). The agent's edge over buy-and-hold is mostly being out of the market in a downtrend | `docs/13` §4 |
-| **The agent's real benefit is risk control and explanation:** test max drawdown −16% (1D) / −20% (4h) vs −53% for buy-and-hold, with a written reason for every trade | `docs/13` §3 |
-| **1h trading is fee-bound** (~260 trades in the test window); **1D is fragile to execution delay** (Sharpe +0.18 → −1.04 if filled a day later) | `docs/13` §6 |
+| **Business criterion met on 4h candles only — and not convincingly.** Test-window Sharpe: 4h −0.05 and 1D +0.18 vs −0.32 / −0.34 for buy-and-hold; 1h −1.17 vs −0.31. A pass must also hold when filled one candle later: 4h does (+0.05), 1D does not (−1.04) | `docs/13` §3–4 |
+| **No difference is statistically significant** (paired block bootstrap, p = 0.26–0.39 on the test window). After correcting for the 51 configurations tried per candle size, only the 4h development Sharpe beats selection luck (Deflated Sharpe 0.98), and no test-window Sharpe is credibly above zero (Probabilistic Sharpe ≤ 0.58) | `docs/13` §3, §5 |
+| **A one-line SMA200 trend filter does as well or better** (higher Sharpe in 5 of 6 out-of-sample cases). The agent's edge over buy-and-hold is mostly being out of the market in a downtrend | `docs/13` §3–4 |
+| **The agent's real benefit is risk control and explanation:** test max drawdown −16% (1D) / −20% (4h) vs −53 to −54% for buy-and-hold, with a written reason for every trade | `docs/13` §3 |
+| **1h trading is fee-bound** (~260 trades in the test window); **1D is fragile to execution delay** (Sharpe +0.18 → −1.04 if filled a day later) | `docs/13` §7 |
+| **Forward test on unseen data (2026-10-01 → 11-29, frozen config):** BTC −28 to −30%, the agents −2 to −7% on every candle size; 3 of 12 bootstrap tests have p < 0.05 (none convincing after a multiple-testing correction) and cash beat every strategy. Another falling market, too short to confirm the verdict | `docs/13` §8 |
+| **The ML model and the LLM are in no passing configuration:** the quant analyst only runs in the 1h agent (fails), and the LLM-news team ranked last on every candle size. The passing 4h agent is rule-based | `docs/13` §2, README |
 | **Free daily headline sentiment has no predictive value** for the next-day return or volatility (Spearman, Granger, event study all p > 0.05) | `docs/12` §4 |
-| **Only conviction smoothing helps consistently;** analyst contributions are within ±0.4 Sharpe and change sign between periods | `docs/13` §5 |
+| **Only conviction smoothing helps consistently;** analyst contributions are within ±0.4 Sharpe and change sign between periods. Using the SMA200 filter as the backbone does not help either (development period) | `docs/13` §6, §9 |
 | Two engine bugs fixed (kill switch re-firing, take-profit buy-back); presets and team now chosen reproducibly on the development period only | `docs/11` §3–4 |
 
 ## 3. Limitations
@@ -57,8 +59,8 @@ results (2026-11-23; `notebooks/08`, `docs/11`–`15`).
 * **Inputs.** Price and volume for the models; funding, long/short ratio, Fear & Greed and one tech-leaning news
   source for the agent. No on-chain data. Price alone carries a small 1h edge and no daily edge (§2b); news adds
   none (§2c).
-* **One out-of-sample test window, in a falling market** (§2c). Holding less BTC wins by construction there; the
-  agent has not been tested on an unseen bull market.
+* **One out-of-sample test window and a two-month forward test, both in falling markets** (§2c). Holding less BTC
+  wins by construction there; the agent has not been tested on an unseen bull market.
 * **ML metrics are not trading results.** About 54% hourly accuracy is small next to 0.1% fees per side, and naive
   hourly sign trading loses money after costs in the literature (`docs/09` #21). Confirmed: following the model
   alone loses 41% in the test window, and the 1h agent is fee-bound (§2c).
@@ -79,8 +81,9 @@ results (2026-11-23; `notebooks/08`, `docs/11`–`15`).
    and LLM-scored news, all frozen in `data/external/`. Next: a richer news source (GDELT, once its rate limit
    allows a full download) and on-chain data.
 3. **AI agent (done).** Hybrid multi-agent trader: an LLM reads the news, rules decide (`docs/11`).
-4. **Backtesting (done).** Business criterion, seven baselines, bootstrap tests, ablation, sensitivity (`docs/13`).
-   Next: make the trend filter the backbone and use the other analysts for position size inside an uptrend;
-   walk-forward re-tuning over more out-of-sample years; model a realistic 1D execution time.
+4. **Backtesting (done, 2026-11-29).** Business criterion, seven baselines, bootstrap tests, deflated Sharpe,
+   ablation, sensitivity, a frozen-config forward test, and the trend-backbone idea (development period: no gain)
+   (`docs/13`). Next: keep the forward test running on a longer window; walk-forward re-tuning over more
+   out-of-sample years; model a realistic 1D execution time; fewer tuned choices.
 5. **More cryptocurrencies.** The pipeline is symbol-agnostic (`config.SYMBOL`); extend it to ETH, SOL and others,
    and test whether the findings hold across coins.

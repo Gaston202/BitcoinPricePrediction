@@ -21,7 +21,7 @@ close[t] and executed at close[t]; it earns the return from close[t] to close[t+
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -32,16 +32,22 @@ from src.evaluation.baselines import periods_per_year
 
 INITIAL_CASH = 1_000.0
 BOOT_SAMPLES = 2_000
-BOOT_BLOCK_HOURS = 168          # one week of data per bootstrap block keeps weekly dependence
-REBALANCE_BAND = 0.15           # same minimum rebalance as the agent's default
-VOL_TARGET = 0.50               # annualised volatility the vol-targeting baseline aims for
+BOOT_BLOCK_HOURS = 168  # one week of data per bootstrap block keeps weekly dependence
+REBALANCE_BAND = 0.15  # same minimum rebalance as the agent's default
+VOL_TARGET = 0.50  # annualised volatility the vol-targeting baseline aims for
 MODEL_LONG, MODEL_FLAT = 0.55, 0.45
 
 
 # --------------------------------------------------------------------------- simulation
-def simulate_exposure(close: pd.Series, target: pd.Series, fee: float = config.TRADING_FEE,
-                      band: float = 0.0, delay_bars: int = 0, slippage_bps: float = 0.0,
-                      initial_cash: float = INITIAL_CASH) -> pd.DataFrame:
+def simulate_exposure(
+    close: pd.Series,
+    target: pd.Series,
+    fee: float = config.TRADING_FEE,
+    band: float = 0.0,
+    delay_bars: int = 0,
+    slippage_bps: float = 0.0,
+    initial_cash: float = INITIAL_CASH,
+) -> pd.DataFrame:
     """Trade a target-exposure path with the agent's wallet.
 
     band          skip rebalances smaller than this share of the wallet (fee control)
@@ -52,11 +58,13 @@ def simulate_exposure(close: pd.Series, target: pd.Series, fee: float = config.T
     target = target.reindex(close.index).shift(delay_bars).clip(0, 1)
     wallet = Wallet(cash=initial_cash, fee=fee + slippage_bps / 1e4)
     rows = []
-    for ts, price, tgt in zip(close.index, close.to_numpy(), target.to_numpy()):
+    for ts, price, tgt in zip(close.index, close.to_numpy(), target.to_numpy(), strict=True):
         if not np.isnan(tgt) and abs(tgt - wallet.exposure(price)) > max(band, 1e-9):
             wallet.rebalance(float(tgt), float(price), ts.isoformat())
         rows.append((ts, price, wallet.exposure(price), wallet.value(price), wallet.fees_paid, len(wallet.trades)))
-    return pd.DataFrame(rows, columns=["timestamp", "price", "exposure", "equity", "fees", "trades"]).set_index("timestamp")
+    return pd.DataFrame(rows, columns=["timestamp", "price", "exposure", "equity", "fees", "trades"]).set_index(
+        "timestamp"
+    )
 
 
 # --------------------------------------------------------------------------- baselines
@@ -106,7 +114,12 @@ def run_baseline(name: str, ind: pd.DataFrame, interval: str, **sim_kwargs) -> p
 # --------------------------------------------------------------------------- metrics
 def bar_returns(equity: pd.Series, initial_cash: float = INITIAL_CASH) -> pd.Series:
     """Per-candle simple returns, the first one measured from the starting cash."""
-    return pd.concat([pd.Series([initial_cash]), equity.reset_index(drop=True)]).pct_change().iloc[1:].set_axis(equity.index)
+    return (
+        pd.concat([pd.Series([initial_cash]), equity.reset_index(drop=True)])
+        .pct_change()
+        .iloc[1:]
+        .set_axis(equity.index)
+    )
 
 
 def sharpe(returns: np.ndarray, ppy: float) -> float:
@@ -139,8 +152,9 @@ def performance(sim: pd.DataFrame, interval: str, initial_cash: float = INITIAL_
     }
 
 
-def sharpe_difference_test(returns_a: pd.Series, returns_b: pd.Series, interval: str,
-                           n_boot: int = BOOT_SAMPLES, seed: int = 0) -> dict:
+def sharpe_difference_test(
+    returns_a: pd.Series, returns_b: pd.Series, interval: str, n_boot: int = BOOT_SAMPLES, seed: int = 0
+) -> dict:
     """Paired circular block bootstrap of Sharpe(a) - Sharpe(b).
 
     Both strategies are resampled with the same blocks, so their common market exposure

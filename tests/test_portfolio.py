@@ -6,7 +6,13 @@ from src.agents.graph import run_backtest
 from src.agents.market_data import compute_indicators
 from src.evaluation.agent_backtest import agent_config, trade_targets
 from src.evaluation.portfolio import (
-    INITIAL_CASH, STRATEGIES, bar_returns, performance, run_baseline, sharpe, sharpe_difference_test,
+    INITIAL_CASH,
+    STRATEGIES,
+    bar_returns,
+    performance,
+    run_baseline,
+    sharpe,
+    sharpe_difference_test,
     simulate_exposure,
 )
 
@@ -16,8 +22,17 @@ def _bars(n=500, drift=0.0, seed=0, freq="4h"):
     close = 30_000 * np.exp(np.cumsum(rng.normal(drift, 0.01, n)))
     idx = pd.date_range("2024-01-01", periods=n, freq=freq, tz="UTC")
     vol = rng.uniform(100, 200, n)
-    return pd.DataFrame({"open": close, "high": close * 1.006, "low": close * 0.994, "close": close,
-                         "volume": vol, "taker_buy_base_volume": vol * 0.5}, index=idx)
+    return pd.DataFrame(
+        {
+            "open": close,
+            "high": close * 1.006,
+            "low": close * 0.994,
+            "close": close,
+            "volume": vol,
+            "taker_buy_base_volume": vol * 0.5,
+        },
+        index=idx,
+    )
 
 
 def test_buy_and_hold_pays_one_fee_and_tracks_the_price():
@@ -33,8 +48,8 @@ def test_nan_target_means_no_trade_and_delay_shifts_execution():
     target = pd.Series([1.0, np.nan, np.nan, np.nan], index=idx)
     now = simulate_exposure(close, target, fee=0.0)
     late = simulate_exposure(close, target, fee=0.0, delay_bars=1)
-    assert now["equity"].iloc[-1] == pytest.approx(2 * INITIAL_CASH)   # bought at 100
-    assert late["equity"].iloc[-1] == pytest.approx(INITIAL_CASH)      # bought at 200, one day late
+    assert now["equity"].iloc[-1] == pytest.approx(2 * INITIAL_CASH)  # bought at 100
+    assert late["equity"].iloc[-1] == pytest.approx(INITIAL_CASH)  # bought at 200, one day late
 
 
 def test_slippage_is_charged_like_an_extra_fee():

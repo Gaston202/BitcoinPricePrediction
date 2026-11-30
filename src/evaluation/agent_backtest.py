@@ -32,13 +32,20 @@ from src.modeling.walk_forward import WINDOWS as MODEL_WINDOWS
 
 DEVELOPMENT = (pd.Timestamp("2023-01-01", tz="UTC"), pd.Timestamp("2025-06-30 23:59", tz="UTC"))
 
+_LAST_CANDLE = pd.Timedelta("23h59min")  # window ends are dates: include that whole day
+
+
+def _window(name: str, note: str) -> tuple[pd.Timestamp, pd.Timestamp, str]:
+    start, end = MODEL_WINDOWS[name]
+    return start, end + _LAST_CANDLE, note
+
+
 # name -> (start, end, how it relates to the development period)
 WINDOWS: dict[str, tuple[pd.Timestamp, pd.Timestamp, str]] = {
-    "2022_bear": (*MODEL_WINDOWS["2022_bear"], "out-of-sample"),
-    "2023_bull": (*MODEL_WINDOWS["2023_bull"], "in-sample (development)"),
-    "2025_range": (*MODEL_WINDOWS["2025_range"], "half in development"),
-    "test": (MODEL_WINDOWS["original"][0], MODEL_WINDOWS["original"][1] + pd.Timedelta("23h59min"),
-             "out-of-sample (test)"),
+    "2022_bear": _window("2022_bear", "out-of-sample"),
+    "2023_bull": _window("2023_bull", "in-sample (development)"),
+    "2025_range": _window("2025_range", "half in development"),
+    "test": _window("original", "out-of-sample (test)"),
 }
 INTERVALS = ("1h", "4h", "1D")
 
@@ -51,6 +58,13 @@ TEAMS: dict[str, list[str]] = {
     "hybrid_lexicon": CORE + ["sentiment", "news"],
 }
 TEAM_NEWS_SCORER = {"hybrid_llm": "llm", "hybrid_lexicon": "lexicon"}
+# What the dashboard, the report and the slides call each team; the code names stay in tooltips and files.
+TEAM_LABELS = {
+    "core": "Rules only",
+    "core+sentiment": "Rules + market sentiment",
+    "hybrid_llm": "Rules + sentiment + news (AI-scored)",
+    "hybrid_lexicon": "Rules + sentiment + news (word list)",
+}
 
 
 def available_teams() -> tuple[str, ...]:
@@ -61,7 +75,12 @@ def available_teams() -> tuple[str, ...]:
 
 def price_frames() -> dict[str, pd.DataFrame]:
     """Cleaned 1h / 4h / 1D candles of the frozen snapshot (never the live updates)."""
-    hourly = fill_gaps(load_snapshot())
+    return frames_from_raw(load_snapshot())
+
+
+def frames_from_raw(raw: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Apply the gap policy to raw hourly candles and resample them to every agent interval."""
+    hourly = fill_gaps(raw)
     frames = {"1h": hourly}
     for rule in config.RESAMPLE_INTERVALS:
         frames[rule] = resample_ohlcv(hourly, rule)
@@ -73,18 +92,30 @@ class MarketData:
     """Indicator tables per interval, with sentiment and both news scores attached."""
 
     frames: dict[str, pd.DataFrame]
-    tables: dict[tuple[str, str], pd.DataFrame]   # (interval, news scorer) -> indicators
+    tables: dict[tuple[str, str], pd.DataFrame]  # (interval, news scorer) -> indicators
     p_up: dict[pd.Timestamp, pd.Series] = field(default_factory=dict)  # window start -> 1h quant P(up)
 
     @classmethod
-    def build(cls, intervals=INTERVALS, scorers=("llm", "lexicon")) -> "MarketData":
-        frames = price_frames()
-        funding, fear_greed = load_funding(), load_fear_greed()
+    def build(cls, intervals=INTERVALS, scorers=("llm", "lexicon")) -> MarketData:
+        """The frozen evaluation inputs: price snapshot + data/external/."""
+        news = {scorer: load_sentiment(scorer) for scorer in scorers}
+        return cls.from_inputs(price_frames(), load_funding(), load_fear_greed(), news, intervals)
+
+    @classmethod
+    def from_inputs(
+        cls,
+        frames: dict[str, pd.DataFrame],
+        funding: pd.Series,
+        fear_greed: pd.Series,
+        news: dict[str, pd.DataFrame],
+        intervals=INTERVALS,
+    ) -> MarketData:
+        """Indicator tables from explicit inputs, so other periods (the forward test) reuse this exact path."""
         tables = {}
         for iv in intervals:
             base = attach_sentiment(compute_indicators(frames[iv].dropna(subset=["close"])), funding, fear_greed)
-            for scorer in scorers:
-                tables[(iv, scorer)] = attach_news(base, load_sentiment(scorer))
+            for scorer, sentiment in news.items():
+                tables[(iv, scorer)] = attach_news(base, sentiment)
         return cls(frames, tables)
 
     def table(self, interval: str, scorer: str = "llm") -> pd.DataFrame:
@@ -94,8 +125,9 @@ class MarketData:
 def with_quant(ind: pd.DataFrame, hourly: pd.DataFrame, start: pd.Timestamp) -> pd.DataFrame:
     """Add the LightGBM's P(up) to a 1h table, trained only on candles before `start`."""
     from src.agents.session import add_quant
+
     out = ind.copy()
-    add_quant(out, start, hourly)
+    add_quant(out, start, hourly, strict=True)
     return out
 
 
@@ -104,10 +136,26 @@ def window_bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     return DEVELOPMENT if window == "development" else WINDOWS[window][:2]
 
 
-def window_table(data: MarketData, interval: str, window: str, team: str = "core",
-                 use_quant: bool = True) -> pd.DataFrame:
-    """The indicator rows of one window, ready for the agent and the baselines."""
+def window_table(
+    data: MarketData, interval: str, window: str, team: str = "core", use_quant: bool = True
+) -> pd.DataFrame:
+    """The indicator rows of one named window, ready for the agent and the baselines."""
     start, end = window_bounds(window)
+    return segment(data, interval, start, end, team, use_quant)
+
+
+def segment(
+    data: MarketData,
+    interval: str,
+    start: pd.Timestamp,
+    end: pd.Timestamp | None,
+    team: str = "core",
+    use_quant: bool = True,
+) -> pd.DataFrame:
+    """The indicator rows of [start, end] (end=None: up to the last candle).
+
+    On 1h the quant model is trained on candles strictly before `start`.
+    """
     ind = data.table(interval, TEAM_NEWS_SCORER.get(team, "llm"))
     if interval == "1h" and use_quant:
         # The features and model depend only on the start, not on the team: compute them once.

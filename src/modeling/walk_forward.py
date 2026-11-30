@@ -48,13 +48,16 @@ WINDOWS: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = {
 }
 
 
-def window_splits(features: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
-                  val_frac: float = INNER_VAL_FRAC, embargo: int = LABEL_HORIZON,
-                  ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def window_splits(
+    features: pd.DataFrame,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    val_frac: float = INNER_VAL_FRAC,
+    embargo: int = LABEL_HORIZON,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(inner_train, inner_val, window). Only rows before `start` are used for train/val."""
     pool = features.loc[features.index < start]
-    inner_train, inner_val, _ = chronological_split(pool, train_frac=1 - val_frac,
-                                                    val_frac=val_frac, embargo=embargo)
+    inner_train, inner_val, _ = chronological_split(pool, train_frac=1 - val_frac, val_frac=val_frac, embargo=embargo)
     return inner_train, inner_val, features.loc[start:end]
 
 
@@ -69,13 +72,13 @@ def baseline_scores(y: pd.Series) -> dict:
         "majority_f1": maj["macro_f1"],
         "majority_auc": macro_roc_auc(y, hard_prediction_scores(maj_pred, CLASSES), CLASSES),
         "persistence_f1": per["macro_f1"],
-        "persistence_auc": macro_roc_auc(y[mask], hard_prediction_scores(per_pred[mask], CLASSES),
-                                         CLASSES),
+        "persistence_auc": macro_roc_auc(y[mask], hard_prediction_scores(per_pred[mask], CLASSES), CLASSES),
     }
 
 
-def evaluate_window(model, train: pd.DataFrame, val: pd.DataFrame, window: pd.DataFrame,
-                    feature_cols: list[str]) -> dict:
+def evaluate_window(
+    model, train: pd.DataFrame, val: pd.DataFrame, window: pd.DataFrame, feature_cols: list[str]
+) -> dict:
     """Fit on inner train, calibrate on inner val, score raw and calibrated on the window."""
     X_tr, y_tr = train[feature_cols], train["label"]
     X_val, y_val = val[feature_cols], val["label"]
@@ -90,22 +93,31 @@ def evaluate_window(model, train: pd.DataFrame, val: pd.DataFrame, window: pd.Da
 
     base = baseline_scores(y_win)
     row = {
-        "raw_f1": macro_f1(y_win, raw_pred), "raw_auc": auc,
-        "cal_f1": macro_f1(y_win, cal_pred), "cal_auc": auc,
+        "raw_f1": macro_f1(y_win, raw_pred),
+        "raw_auc": auc,
+        "cal_f1": macro_f1(y_win, cal_pred),
+        "cal_auc": auc,
         "raw_flat_share": float(np.mean(raw_pred == FLAT)),
         "cal_flat_share": float(np.mean(cal_pred == FLAT)),
-        "n_window": len(window), **base,
+        "n_window": len(window),
+        **base,
     }
     for variant in ("raw", "cal"):
         row[f"beats_persistence_{variant}"] = bool(row[f"{variant}_f1"] > base["persistence_f1"])
         row[f"dm_met_{variant}"] = data_mining_criterion_met(
-            row[f"{variant}_f1"], row[f"{variant}_auc"], base["majority_f1"], base["majority_auc"],
-            base["persistence_f1"], base["persistence_auc"])
+            row[f"{variant}_f1"],
+            row[f"{variant}_auc"],
+            base["majority_f1"],
+            base["majority_auc"],
+            base["persistence_f1"],
+            base["persistence_auc"],
+        )
     return row
 
 
-def configure_models(names: list[str], train: pd.DataFrame, val: pd.DataFrame,
-                       feature_cols: list[str], n_trials: int, seed: int) -> tuple[dict, dict]:
+def configure_models(
+    names: list[str], train: pd.DataFrame, val: pd.DataFrame, feature_cols: list[str], n_trials: int, seed: int
+) -> tuple[dict, dict]:
     """Tuned (or default, if n_trials == 0) base models plus ensembles built from them."""
     needed = set(names) | (set(ENSEMBLE_MEMBERS) if set(names) & set(ENSEMBLE_NAMES) else set())
     params, models = {}, {}
@@ -113,8 +125,9 @@ def configure_models(names: list[str], train: pd.DataFrame, val: pd.DataFrame,
         if name not in needed:
             continue
         if n_trials > 0:
-            result = tune_model(name, train[feature_cols], train["label"],
-                                val[feature_cols], val["label"], n_trials=n_trials, seed=seed)
+            result = tune_model(
+                name, train[feature_cols], train["label"], val[feature_cols], val["label"], n_trials=n_trials, seed=seed
+            )
             params[name] = result["params"]
         models[name] = build_model(name, params.get(name), random_state=seed)
     members = {n: models[n] for n in ENSEMBLE_MEMBERS if n in models}
@@ -123,10 +136,16 @@ def configure_models(names: list[str], train: pd.DataFrame, val: pd.DataFrame,
     return {n: models[n] for n in names}, params
 
 
-def run_walk_forward(features: pd.DataFrame, feature_cols: list[str], model_names: list[str],
-                     windows: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = WINDOWS,
-                     n_trials: int = DEFAULT_N_TRIALS, seed: int = 0,
-                     return_params: bool = False, log=None):
+def run_walk_forward(
+    features: pd.DataFrame,
+    feature_cols: list[str],
+    model_names: list[str],
+    windows: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = WINDOWS,
+    n_trials: int = DEFAULT_N_TRIALS,
+    seed: int = 0,
+    return_params: bool = False,
+    log=None,
+):
     """One row per (window, model). Tuning and calibration only ever see pre-window data."""
     rows, all_params = [], {}
     for window_name, (start, end) in windows.items():
@@ -146,12 +165,15 @@ def rank_models(results: pd.DataFrame, variant: str = "cal") -> pd.DataFrame:
     """Agreed selection rule (2026-11-18): most windows beating persistence, then mean
     macro-F1 across windows, then mean ROC-AUC as the tiebreaker. `variant` is "raw" or "cal"."""
     grouped = results.groupby("model")
-    table = pd.DataFrame({
-        "windows_beating_persistence": grouped[f"beats_persistence_{variant}"].sum().astype(int),
-        "windows_meeting_criterion": grouped[f"dm_met_{variant}"].sum().astype(int),
-        "mean_f1": grouped[f"{variant}_f1"].mean(),
-        "mean_auc": grouped[f"{variant}_auc"].mean(),
-        "mean_f1_minus_persistence": grouped.apply(
-            lambda g: (g[f"{variant}_f1"] - g["persistence_f1"]).mean(), include_groups=False),
-    })
+    table = pd.DataFrame(
+        {
+            "windows_beating_persistence": grouped[f"beats_persistence_{variant}"].sum().astype(int),
+            "windows_meeting_criterion": grouped[f"dm_met_{variant}"].sum().astype(int),
+            "mean_f1": grouped[f"{variant}_f1"].mean(),
+            "mean_auc": grouped[f"{variant}_auc"].mean(),
+            "mean_f1_minus_persistence": grouped.apply(
+                lambda g: (g[f"{variant}_f1"] - g["persistence_f1"]).mean(), include_groups=False
+            ),
+        }
+    )
     return table.sort_values(["windows_beating_persistence", "mean_f1", "mean_auc"], ascending=False)

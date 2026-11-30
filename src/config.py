@@ -26,6 +26,8 @@ CUTOFF_DATE = pd.Timestamp("2026-09-30 23:00", tz="UTC")
 # Market-data-only mirror, used if api.binance.com is geo-blocked (HTTP 451).
 # Set env var BINANCE_USE_DATA_API=1 to switch.
 DATA_API_URL = "https://data-api.binance.vision/api"
+# Funding-rate downloads start here, just before the BTCUSDT perpetual's first funding payment (Sept 2019).
+FUNDING_START = pd.Timestamp("2019-09-01", tz="UTC")
 
 # --- Kline schema (order returned by /api/v3/klines) --------------------------
 KLINE_COLUMNS = [

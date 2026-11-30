@@ -1,0 +1,10 @@
+interval,window,team,sharpe,trials_counted,sharpe_per_bar,n_trials,luck_threshold_per_bar,psr,dsr
+1h,development,core+sentiment,1.04153,this interval,0.0111281,51,0.00741618,0.950937,0.709429
+1h,development,core+sentiment,1.04153,all intervals,0.0111281,153,0.00869194,0.950937,0.64136
+1h,test,core+sentiment,-1.16856,none (out of sample),,,,0.0981691,
+4h,development,hybrid_lexicon,1.85012,this interval,0.0395345,51,0.0115267,0.998373,0.981449
+4h,development,hybrid_lexicon,1.85012,all intervals,0.0395345,153,0.0135096,0.998373,0.973631
+4h,test,hybrid_lexicon,-0.0518927,none (out of sample),,,,0.477103,
+1D,development,core,1.42457,this interval,0.0745652,51,0.03076,0.990199,0.914829
+1D,development,core,1.42457,all intervals,0.0745652,153,0.0360515,0.990199,0.885991
+1D,test,core,0.182866,none (out of sample),,,,0.579706,

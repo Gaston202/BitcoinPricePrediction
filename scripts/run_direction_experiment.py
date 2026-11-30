@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import config  # noqa: E402
+from src.atomic import atomic_path  # noqa: E402
 from src.features.indicators import PAPER_INDICATOR_COLUMNS, build_features_with_indicators  # noqa: E402
 from src.features.short_term import short_term_features  # noqa: E402
 from src.modeling.train import BASE_MODEL_NAMES, ENSEMBLE_NAMES, FEATURE_COLUMNS  # noqa: E402
@@ -61,12 +62,16 @@ def main() -> None:
         def log(msg: str, tag: str = tag, t0: float = t0) -> None:
             print(f"[{tag} +{time.time() - t0:5.0f}s] {msg}", flush=True)
 
-        results, params = run_walk_forward(features, FEATURE_SETS[tag], args.models, n_trials=args.trials,
-                                           seed=args.seed, return_params=True, log=log)
-        results.to_csv(OUT_DIR / f"direction_wf_{tag}.csv", index=False)
-        (OUT_DIR / f"direction_params_{tag}.json").write_text(json.dumps(params, indent=1, default=str))
+        results, params = run_walk_forward(
+            features, FEATURE_SETS[tag], args.models, n_trials=args.trials, seed=args.seed, return_params=True, log=log
+        )
+        with atomic_path(OUT_DIR / f"direction_wf_{tag}.csv") as tmp:
+            results.to_csv(tmp, index=False)
+        with atomic_path(OUT_DIR / f"direction_params_{tag}.json") as tmp:
+            tmp.write_text(json.dumps(params, indent=1, default=str))
         ranking = pd.concat({v: rank_models(results, v) for v in ("cal", "raw")}, names=["variant"])
-        ranking.to_csv(OUT_DIR / f"direction_ranking_{tag}.csv")
+        with atomic_path(OUT_DIR / f"direction_ranking_{tag}.csv") as tmp:
+            ranking.to_csv(tmp)
         log(f"done, saved to {OUT_DIR}")
         print(ranking.loc["cal"].round(3).to_string(), flush=True)
 

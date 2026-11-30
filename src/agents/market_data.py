@@ -51,8 +51,12 @@ def compute_indicators(bars: pd.DataFrame) -> pd.DataFrame:
     return out.replace([np.inf, -np.inf], np.nan)
 
 
-def attach_sentiment(ind: pd.DataFrame, funding: pd.Series | None = None,
-                     fear_greed: pd.Series | None = None, long_short: pd.Series | None = None) -> pd.DataFrame:
+def attach_sentiment(
+    ind: pd.DataFrame,
+    funding: pd.Series | None = None,
+    fear_greed: pd.Series | None = None,
+    long_short: pd.Series | None = None,
+) -> pd.DataFrame:
     """As-of join of slower sentiment series onto the candles (only values already published)."""
     out = ind.copy()
     for name, series in (("funding_rate", funding), ("fear_greed", fear_greed), ("long_short_ratio", long_short)):
@@ -64,13 +68,25 @@ def attach_sentiment(ind: pd.DataFrame, funding: pd.Series | None = None,
         # value known at candle close: as-of the candle's open + 1 bar is approximated by its index
         out[name] = s.reindex(out.index.union(s.index)).ffill().reindex(out.index)
     if "funding_rate" in out:
-        out["funding_avg_3"] = (funding.sort_index().rolling(3).mean()
-                                .reindex(out.index.union(funding.index)).ffill().reindex(out.index)
-                                if funding is not None and len(funding) else np.nan)
+        out["funding_avg_3"] = (
+            funding.sort_index().rolling(3).mean().reindex(out.index.union(funding.index)).ffill().reindex(out.index)
+            if funding is not None and len(funding)
+            else np.nan
+        )
     return out
 
 
 NEWS_SMOOTHING_DAYS = 3
+NEWS_STALE_AFTER = pd.Timedelta("3D")  # a score older than this (a news outage) is dropped, not carried on
+NEWS_COLUMNS = [
+    "news_score",
+    "news_score_3d",
+    "news_confidence",
+    "news_count",
+    "news_reason",
+    "news_confidence_3d",
+    "news_reason_3d",
+]
 
 
 def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFrame:
@@ -78,35 +94,48 @@ def attach_news(ind: pd.DataFrame, sentiment: pd.DataFrame | None) -> pd.DataFra
 
     The headlines of day D are complete only at the end of D, so the score of D becomes
     usable at D+1 00:00 UTC. A candle opening at t gets the latest score usable at t.
-    Adds news_score, news_score_3d (3-day average), news_confidence, news_count, news_reason.
+    Adds news_score, news_score_3d (3-day average), news_confidence, news_count, news_reason
+    (all of the latest day) and news_confidence_3d / news_reason_3d, which describe the same
+    3-day window as news_score_3d (mean confidence and latest reason of its informative days).
     """
     out = ind.copy()
-    cols = ["news_score", "news_score_3d", "news_confidence", "news_count", "news_reason"]
     if sentiment is None or len(sentiment) == 0:
-        for c in cols:
+        for c in NEWS_COLUMNS:
             out[c] = np.nan
         return out
     daily = sentiment.copy()
     daily["day"] = pd.to_datetime(daily["day"], utc=True)
     daily = daily.sort_values("day").drop_duplicates("day", keep="last").set_index("day")
     # A day without any scored headline (confidence 0) carries no information.
-    score = daily["score"].where(daily["confidence"] > 0)
-    table = pd.DataFrame({
-        "news_score": score,
-        # Calendar window: days without headlines have no row, so a 3-row window could span a week.
-        "news_score_3d": score.rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
-        "news_confidence": daily["confidence"],
-        "news_count": daily["n_headlines"].astype(float),
-        "news_reason": daily["reason"],
-    })
+    informative = daily["confidence"] > 0
+    score = daily["score"].where(informative)
+    window = pd.Timedelta(f"{NEWS_SMOOTHING_DAYS}D")
+    # Latest informative reason, kept only while its day is still inside the 3-day window.
+    last_day = pd.Series(daily.index, index=daily.index).where(informative).ffill()
+    reason_3d = daily["reason"].where(informative).ffill()
+    reason_3d[(daily.index.to_series() - last_day) >= window] = np.nan
+    table = pd.DataFrame(
+        {
+            "news_score": score,
+            # Calendar window: days without headlines have no row, so a 3-row window could span a week.
+            "news_score_3d": score.rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1).mean(),
+            "news_confidence": daily["confidence"],
+            "news_count": daily["n_headlines"].astype(float),
+            "news_reason": daily["reason"],
+            "news_confidence_3d": daily["confidence"]
+            .where(informative)
+            .rolling(f"{NEWS_SMOOTHING_DAYS}D", min_periods=1)
+            .mean(),
+            "news_reason_3d": reason_3d,
+        }
+    )
     table.index = table.index + pd.Timedelta("1D")  # usable from the next midnight
     # As-of join: each candle takes the latest table row as it is. Unlike ffill() on the union,
     # this keeps the NaN of an uninformative day instead of filling it with an older score.
     joined = table.reindex(out.index, method="ffill")
-    # Do not carry a stale score across a long news outage (more than 3 days).
     age = pd.Series(table.index, index=table.index).reindex(out.index, method="ffill")
-    stale = (out.index.to_series() - age) > pd.Timedelta("3D")
+    stale = (out.index.to_series() - age) > NEWS_STALE_AFTER
     joined.loc[stale.to_numpy()] = np.nan
-    for c in cols:
+    for c in NEWS_COLUMNS:
         out[c] = joined[c]
     return out

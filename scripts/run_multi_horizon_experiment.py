@@ -24,13 +24,13 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import config  # noqa: E402
+from src.atomic import atomic_path  # noqa: E402
 from src.features.short_term import BAR_HOURS, candidate_pool  # noqa: E402
 from src.features.targets import TARGET_NAMES, TargetBuilder  # noqa: E402
 from src.modeling.multi_horizon import rank_models, run_target  # noqa: E402
@@ -60,7 +60,12 @@ def main() -> None:
     models, windows = a.models, {w: WINDOWS[w] for w in a.windows}
     suffix = ""
     if a.smoke:
-        trials, models, windows, suffix = 2, ["logistic_regression", "lightgbm", "soft_voting"], dict(list(windows.items())[:1]), "_smoke"
+        trials, models, windows, suffix = (
+            2,
+            ["logistic_regression", "lightgbm", "soft_voting"],
+            dict(list(windows.items())[:1]),
+            "_smoke",
+        )
 
     bar_hours = BAR_HOURS[a.horizon]
     hourly = load("1h")
@@ -68,24 +73,34 @@ def main() -> None:
     t0 = time.time()
     features = candidate_pool(bars, hourly, bar_hours)
     builder = TargetBuilder(bars, hourly, bar_hours)
-    print(f"{a.horizon}: {len(features)} rows x {features.shape[1]} candidate features, "
-          f"{features.index.min()} -> {features.index.max()}, trials={trials}", flush=True)
+    print(
+        f"{a.horizon}: {len(features)} rows x {features.shape[1]} candidate features, "
+        f"{features.index.min()} -> {features.index.max()}, trials={trials}",
+        flush=True,
+    )
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for target in a.targets:
+
         def log(msg: str) -> None:
             print(f"[{a.horizon} +{time.time() - t0:6.0f}s] {msg}", flush=True)
 
-        rows, qrows, preds, meta = run_target(features, builder, target, models, trials, windows,
-                                              quarterly=bar_hours < 24, seed=a.seed, log=log)
+        rows, qrows, preds, meta = run_target(
+            features, builder, target, models, trials, windows, quarterly=bar_hours < 24, seed=a.seed, log=log
+        )
         stem = OUT_DIR / f"{a.horizon}_{target}{suffix}"
-        rows.to_csv(f"{stem}_wf.csv", index=False)
+        with atomic_path(f"{stem}_wf.csv") as tmp:
+            rows.to_csv(tmp, index=False)
         if len(qrows):
-            qrows.to_csv(f"{stem}_quarterly.csv", index=False)
-        preds.to_parquet(f"{stem}_predictions.parquet")
-        Path(f"{stem}_meta.json").write_text(json.dumps(meta, indent=1, default=str))
+            with atomic_path(f"{stem}_quarterly.csv") as tmp:
+                qrows.to_csv(tmp, index=False)
+        with atomic_path(f"{stem}_predictions.parquet") as tmp:
+            preds.to_parquet(tmp)
+        with atomic_path(Path(f"{stem}_meta.json")) as tmp:
+            tmp.write_text(json.dumps(meta, indent=1, default=str))
         ranking = pd.concat({v: rank_models(rows, v) for v in ("cal", "raw")}, names=["variant"])
-        ranking.to_csv(f"{stem}_ranking.csv")
+        with atomic_path(f"{stem}_ranking.csv") as tmp:
+            ranking.to_csv(tmp)
         log(f"{target} done")
         print(ranking.loc["cal"].round(3).to_string(), flush=True)
 

@@ -10,11 +10,17 @@ def make_candles(hours: list[int]) -> pd.DataFrame:
     """Hourly candles at the given hour offsets; close = 100 + offset."""
     idx = pd.Timestamp("2020-01-01", tz="UTC") + pd.to_timedelta(hours, unit="h")
     close = 100.0 + np.array(hours, dtype=float)
-    df = pd.DataFrame({
-        "open": close, "high": close + 1, "low": close - 1, "close": close,
-        "close_time": idx + pd.Timedelta(hours=1) - pd.Timedelta(milliseconds=1),
-        **{col: 1.0 for col in config.VOLUME_COLUMNS},
-    }, index=pd.DatetimeIndex(idx, name="open_time"))
+    df = pd.DataFrame(
+        {
+            "open": close,
+            "high": close + 1,
+            "low": close - 1,
+            "close": close,
+            "close_time": idx + pd.Timedelta(hours=1) - pd.Timedelta(milliseconds=1),
+            **{col: 1.0 for col in config.VOLUME_COLUMNS},
+        },
+        index=pd.DatetimeIndex(idx, name="open_time"),
+    )
     return df
 
 

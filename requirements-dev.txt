@@ -1,0 +1,31 @@
+# Everything except the deployed app: research, notebooks, tests and lint. The dashboard alone needs
+# only requirements.txt.
+-r requirements.txt
+
+# Modeling research (model comparison and tuning; the dashboard never imports them)
+xgboost==3.4.1
+optuna==5.1.0
+
+# Data collection
+python-binance==1.0.37
+
+# Statistics
+statsmodels==0.15.0
+
+# Visualization & notebooks
+matplotlib==3.11.2
+jupyter==1.1.1
+ipykernel==7.4.0
+nbconvert==7.17.1
+nbformat==5.11.1
+jinja2>=3.1          # needed by DataFrame.style in the notebooks
+
+# Testing
+pytest==9.1.1
+pytest-timeout==2.4.0   # a hung test fails after 120 s instead of blocking CI
+httpx>=0.27          # FastAPI TestClient
+playwright==1.65.2   # tests/test_browser.py (also needs: python -m playwright install chromium)
+
+# Lint
+ruff==0.17.6
+pre-commit==4.7.0

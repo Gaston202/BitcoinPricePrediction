@@ -10,7 +10,22 @@ from src.agents.market_data import compute_indicators
 from src.agents.memory import DecisionMemory
 from src.agents.researchers import rate, run_debate
 from src.agents.state import RATINGS, AnalystReport, Evidence
-from src.features.engineering import _build_features_reference, build_features, feature_matrix
+from src.features.engineering import (
+    ATR_WINDOW,
+    FLAT_THRESHOLD,
+    LABEL_HORIZON,
+    average_true_range,
+    build_features,
+    calendar_features,
+    feature_matrix,
+    interaction_features,
+    lagged_returns,
+    momentum,
+    rolling_volatility,
+    trend_features,
+    volume_features,
+)
+from src.features.returns import direction_label, forward_log_return, log_returns
 
 
 def _bars(n=400, drift=0.0, seed=0, freq="4h"):
@@ -18,9 +33,17 @@ def _bars(n=400, drift=0.0, seed=0, freq="4h"):
     close = 30_000 * np.exp(np.cumsum(rng.normal(drift, 0.01, n)))
     idx = pd.date_range("2024-01-01", periods=n, freq=freq, tz="UTC")
     vol = rng.uniform(100, 200, n)
-    return pd.DataFrame({"open": close * (1 - rng.normal(0, 0.002, n)), "high": close * 1.006,
-                         "low": close * 0.994, "close": close, "volume": vol,
-                         "taker_buy_base_volume": vol * rng.uniform(0.4, 0.6, n)}, index=idx)
+    return pd.DataFrame(
+        {
+            "open": close * (1 - rng.normal(0, 0.002, n)),
+            "high": close * 1.006,
+            "low": close * 0.994,
+            "close": close,
+            "volume": vol,
+            "taker_buy_base_volume": vol * rng.uniform(0.4, 0.6, n),
+        },
+        index=idx,
+    )
 
 
 # ------------------------------------------------------------------ config
@@ -37,10 +60,28 @@ def test_make_config_overrides_and_validates():
 
 # ------------------------------------------------------------------ analysts
 def test_trend_analyst_reads_direction():
-    up = trend_analyst({"close": 110, "ema20": 105, "ema50": 100, "sma200": 90, "atr_pct": 0.02,
-                        "macd_hist": 0.001, "macd_hist_prev": 0.0005})
-    down = trend_analyst({"close": 90, "ema20": 95, "ema50": 100, "sma200": 110, "atr_pct": 0.02,
-                          "macd_hist": -0.001, "macd_hist_prev": -0.0005})
+    up = trend_analyst(
+        {
+            "close": 110,
+            "ema20": 105,
+            "ema50": 100,
+            "sma200": 90,
+            "atr_pct": 0.02,
+            "macd_hist": 0.001,
+            "macd_hist_prev": 0.0005,
+        }
+    )
+    down = trend_analyst(
+        {
+            "close": 90,
+            "ema20": 95,
+            "ema50": 100,
+            "sma200": 110,
+            "atr_pct": 0.02,
+            "macd_hist": -0.001,
+            "macd_hist_prev": -0.0005,
+        }
+    )
     assert up.score > 0.5 and down.score < -0.5
     assert all(e.direction == 1 for e in up.evidence)
 
@@ -53,7 +94,7 @@ def test_momentum_flags_oversold_and_overbought():
 def test_analysts_abstain_without_data():
     assert sentiment_analyst({}).confidence == 0
     assert quant_analyst({"p_up": float("nan")}).confidence == 0
-    assert sentiment_analyst({"funding_rate": 0.001}).score < 0  # crowded longs -> contrarian bearish
+    assert sentiment_analyst({"funding_avg_3": 0.001}).score < 0  # crowded longs -> contrarian bearish
     assert quant_analyst({"p_up": 0.6}).score > 0
 
 
@@ -107,7 +148,10 @@ def test_conservative_risk_analyst_caps_turbulent_markets():
     prop = trader(plan, row, 0.0, cfg)
     assert prop.target_exposure == 1.0 and prop.stop_loss == pytest.approx(96)
     views = {v.speaker.split()[0]: v.target_exposure for v in risk_debate(prop, plan, row, 0.0, cfg)}
-    assert views["Conservative"] == cfg["conservative_cap"] and views["Aggressive"] >= views["Neutral"] >= views["Conservative"]
+    assert (
+        views["Conservative"] == cfg["conservative_cap"]
+        and views["Aggressive"] >= views["Neutral"] >= views["Conservative"]
+    )
 
 
 def test_portfolio_manager_enforces_stop_loss_and_min_rebalance():
@@ -146,7 +190,7 @@ def test_graph_propagate_returns_a_full_state():
     ind = compute_indicators(_bars())
     g = TradingAgentsGraph({"analysts": ["trend", "momentum", "volatility", "volume"]}, "4h")
     state = None
-    for ts, row in zip(ind.index[-50:], ind.iloc[-50:].to_dict("records")):
+    for ts, row in zip(ind.index[-50:], ind.iloc[-50:].to_dict("records"), strict=True):
         state = g.propagate(row, ts)
     d = state.to_dict()
     assert d["plan"]["rating"] in RATINGS and d["decision"]["action"] in ("BUY", "SELL", "HOLD")
@@ -155,10 +199,12 @@ def test_graph_propagate_returns_a_full_state():
 
 
 def test_uptrend_gets_bought_and_downtrend_sold():
-    up, _ = run_backtest(compute_indicators(_bars(drift=0.004, seed=1)).iloc[220:],
-                         {"analysts": ["trend", "momentum", "volume"]})
-    down, _ = run_backtest(compute_indicators(_bars(drift=-0.004, seed=1)).iloc[220:],
-                           {"analysts": ["trend", "momentum", "volume"]})
+    up, _ = run_backtest(
+        compute_indicators(_bars(drift=0.004, seed=1)).iloc[220:], {"analysts": ["trend", "momentum", "volume"]}
+    )
+    down, _ = run_backtest(
+        compute_indicators(_bars(drift=-0.004, seed=1)).iloc[220:], {"analysts": ["trend", "momentum", "volume"]}
+    )
     assert up.summary()["exposure"] > down.summary()["exposure"]
     assert up.summary()["pnl_pct"] > down.summary()["pnl_pct"]
 
@@ -174,6 +220,37 @@ def test_backtest_has_no_lookahead():
     pd.testing.assert_series_equal(a.loc[:cut, "action"], b.loc[:cut, "action"])
 
 
+def _build_features_reference(
+    df: pd.DataFrame, horizon: int = LABEL_HORIZON, flat_threshold: float = FLAT_THRESHOLD
+) -> pd.DataFrame:
+    """The original single-function build_features, kept here (not in src/) to prove the
+    feature_matrix() refactor changed nothing."""
+    close = df["close"]
+    ret_1 = log_returns(close)
+    vol = rolling_volatility(ret_1)
+    features = pd.concat(
+        [
+            lagged_returns(close),
+            momentum(close),
+            vol,
+            pd.DataFrame(
+                {
+                    f"atr_{ATR_WINDOW}": average_true_range(df) / close,
+                    "vol_ratio": vol["vol_7d"] / vol["vol_30d"],
+                }
+            ),
+            trend_features(close),
+            volume_features(df),
+            calendar_features(df.index),
+        ],
+        axis=1,
+    )
+    features = pd.concat([features, interaction_features(features)], axis=1)
+    fwd = forward_log_return(close, horizon)
+    features["label"] = direction_label(fwd, flat_threshold)
+    return features.replace([np.inf, -np.inf], np.nan).dropna()
+
+
 def test_feature_matrix_refactor_keeps_build_features_identical():
     bars = _bars(300, freq="1D")
     pd.testing.assert_frame_equal(build_features(bars), _build_features_reference(bars))
@@ -183,9 +260,17 @@ def test_feature_matrix_refactor_keeps_build_features_identical():
 # ------------------------------------------------------------------ hard-limit regressions
 def _flat_uptrend_row(price: float) -> dict:
     """A row on which the trend analyst is always bullish, so the agent always wants to buy."""
-    return {"close": price, "atr": price * 0.01, "atr_pct": 0.01, "vol_ratio": 1.0,
-            "ema20": price * 1.02, "ema50": price, "sma200": price * 0.9,
-            "macd_hist": 1.0, "macd_hist_prev": 0.0}
+    return {
+        "close": price,
+        "atr": price * 0.01,
+        "atr_pct": 0.01,
+        "vol_ratio": 1.0,
+        "ema20": price * 1.02,
+        "ema50": price,
+        "sma200": price * 0.9,
+        "macd_hist": 1.0,
+        "macd_hist_prev": 0.0,
+    }
 
 
 def test_kill_switch_fires_once_and_resets_the_drawdown_after_the_pause():
@@ -195,7 +280,7 @@ def test_kill_switch_fires_once_and_resets_the_drawdown_after_the_pause():
     prices = list(np.linspace(100, 70, 40)) + [70.0 - 0.01 * i for i in range(80)]  # crash, then drift lower
     ts = pd.date_range("2024-01-01", periods=len(prices), freq="4h", tz="UTC")
     kills = []
-    for t, p in zip(ts, prices):
+    for t, p in zip(ts, prices, strict=True):
         s = g.propagate(_flat_uptrend_row(p), t)
         if any(r.startswith("KILL SWITCH") for r in s.decision.reasons):
             kills.append(t)
@@ -209,17 +294,18 @@ def test_take_profit_is_not_bought_back_on_the_next_candle():
     g = TradingAgentsGraph(cfg, "4h")
     prices = [100.0] * 3 + list(np.linspace(100, 110, 20))  # steady rally: take-profit hits
     ts = pd.date_range("2024-01-01", periods=len(prices), freq="4h", tz="UTC")
-    for t, p in zip(ts, prices):
+    for t, p in zip(ts, prices, strict=True):
         g.propagate(_flat_uptrend_row(p), t)
     sides = [t["side"] for t in g.wallet.trades]
     first_tp = next(i for i, t in enumerate(g.wallet.trades) if "TAKE-PROFIT" in t["reason"])
     # The rating stays Buy the whole time, so nothing after the take-profit may be a BUY.
-    assert "BUY" not in sides[first_tp + 1:]
+    assert "BUY" not in sides[first_tp + 1 :]
 
 
 def test_interval_presets_match_the_committed_tuning_results():
     """INTERVAL_PRESETS must be the development-period winners in reports/results/agent/."""
     from src.evaluation.agent_experiments import RESULTS_DIR, best_presets
+
     path = RESULTS_DIR / "preset_tuning.csv"
     if not path.exists():
         pytest.skip("run scripts/run_agent_evaluation.py tune first")

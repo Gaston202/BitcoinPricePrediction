@@ -114,7 +114,8 @@ winners in that file. The analyst team is chosen the same way (`select` step). T
 ## 5. Results
 
 The full evaluation (every window, seven baselines, bootstrap tests, ablation, sensitivity) is in
-[`docs/13_agent_evaluation.md`](13_agent_evaluation.md) and `notebooks/08_agent_evaluation.ipynb`.
+[`docs/13_agent_evaluation.md`](13_agent_evaluation.md) and the former `notebooks/08_agent_evaluation.ipynb` (git
+history, commit `63c7ae0`). The project's final pick is a different agent: the single LLM agent of `docs/15`.
 
 For the record, the table first reported on the `marouen` branch (before the two bug fixes, compared with
 buy-and-hold only) was: 4h test window −5.1% vs −22.9% buy-and-hold, 1D −3.8% vs −24.9%, 1h −28.9% vs −23.3%.

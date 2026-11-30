@@ -46,7 +46,7 @@ Sharpe ratio, net of 0.1% fees, 1h candles (★ = out-of-sample):
 | Strategy | Development | 2022★ | Test★ | Test return | Test max DD | Test trades |
 |---|---|---|---|---|---|---|
 | **Rule: pure** | −0.61 | −2.25 | **−2.15** | −52.1% | −53.3% | 398 |
-| **Rule: trend-gated** | −0.67 | −1.23 | **−2.54** | −33.4% | −34.2% | 198 |
+| **Rule: trend-gated** | −0.67 | −1.22 | **−2.54** | −33.4% | −34.2% | 198 |
 | Agent 1h (selected team) | | −1.54 | −1.17 | −21.4% | −31.8% | 262 |
 | Model only (P(up) > 0.55) | | −3.20 | −1.05 | −41.0% | −50.4% | 511 |
 | SMA200 filter (1h) | | −2.52 | −1.01 | −31.2% | −50.3% | 386 |
@@ -62,7 +62,7 @@ differences (−0.98 and −1.37) are not significant.
 |---|---|---|
 | 1. Beats buy-and-hold on test | **FAIL** (−2.15 vs −0.31) | **FAIL** (−2.54 vs −0.31) |
 | 2. Beats SMA200 or matches it with less drawdown | no | no (the drawdown is smaller, −34% vs −50%, but the Sharpe is much worse) |
-| 3. Trend backbone helps | — | Only in 2022 (−1.23 vs −2.25), not on test |
+| 3. Trend backbone helps | — | Only in 2022 (−1.22 vs −2.25), not on test |
 
 **The two models traded by simple rules do not meet the business criterion, and do worse than the agent.**
 
@@ -114,7 +114,7 @@ from late 2026; check Binance's own fee page before relying on them. Results:
 
 | Binance fee level (per side) | Chosen entry / exit | Dev Sharpe (B&H 1.80) | 2022 (B&H −1.31) | Test (B&H −0.31) | Test trades |
 |---|---|---|---|---|---|
-| Zero (reference only) | 0.55 / 0.48 | **3.31** (p = 0.01) | −0.49 | **+0.23** (p = 0.24) | 1,044 |
+| Zero (reference only) | 0.55 / 0.48 | **3.31** (p = 0.01) | −0.48 | **+0.23** (p = 0.24) | 1,044 |
 | VIP3 + BNB, 0.045% | 0.55 / 0.40 | 1.31 | −1.92 | −0.28 | 7 |
 | VIP3, 0.060% | 0.55 / 0.40 | 1.10 | −2.01 | −0.28 | 7 |
 | Regular + BNB, 0.075% | 0.55 / 0.40 | 0.88 | −2.09 | −0.28 | 7 |

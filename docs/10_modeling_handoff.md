@@ -78,7 +78,7 @@ cd BitcoinPricePrediction
 git checkout feat/model-comparison          # the branch must be pushed first
 python -m venv .venv
 source .venv/Scripts/activate               # Windows Git Bash; Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt             # includes xgboost, lightgbm, optuna
+pip install -r requirements-dev.txt         # includes xgboost, lightgbm, optuna
 pytest -q                                   # expect 110 passed
 
 # data/interim is gitignored: regenerate it from the committed raw snapshot

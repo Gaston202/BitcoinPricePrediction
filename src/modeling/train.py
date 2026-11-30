@@ -9,13 +9,12 @@ unbiased read of generalization at the end.
 from __future__ import annotations
 
 import itertools
-import os
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMClassifier
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import (
@@ -30,8 +29,8 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.svm import SVC
-from xgboost import XGBClassifier
 
+from src.atomic import atomic_path
 from src.evaluation.baselines import macro_f1
 from src.features.selection import load_selected_features
 
@@ -84,41 +83,74 @@ def _scaled(clf) -> Pipeline:
 # rows, simple models beat complex ones in Chen et al. (2020) -- docs/09_literature_review.md, item 8.
 # Optuna (src/modeling/tuning.py) overrides these per walk-forward window.
 def _logistic_regression(p: dict, rs: int):
-    return _scaled(LogisticRegression(max_iter=2000, class_weight="balanced", random_state=rs,
-                                      **{"C": 1.0, **p}))
+    return _scaled(LogisticRegression(max_iter=2000, class_weight="balanced", random_state=rs, **{"C": 1.0, **p}))
 
 
 def _random_forest(p: dict, rs: int):
-    return RandomForestClassifier(class_weight="balanced", random_state=rs, n_jobs=N_JOBS,
-                                  **{"n_estimators": 300, "max_depth": 5, "min_samples_leaf": 20, **p})
+    return RandomForestClassifier(
+        class_weight="balanced",
+        random_state=rs,
+        n_jobs=N_JOBS,
+        **{"n_estimators": 300, "max_depth": 5, "min_samples_leaf": 20, **p},
+    )
 
 
 def _gradient_boosting(p: dict, rs: int):
-    return GradientBoostingClassifier(random_state=rs,
-                                      **{"n_estimators": 200, "max_depth": 2, "learning_rate": 0.05, **p})
+    return GradientBoostingClassifier(
+        random_state=rs, **{"n_estimators": 200, "max_depth": 2, "learning_rate": 0.05, **p}
+    )
 
 
+# The boosting libraries are imported where a model is built: the dashboard imports this module (for the
+# window definitions) and must start where xgboost is not installed or LightGBM's OpenMP runtime is missing.
 def _xgboost(p: dict, rs: int):
-    return LabelEncodedClassifier(XGBClassifier(
-        objective="multi:softprob", eval_metric="mlogloss", random_state=rs, n_jobs=N_JOBS, verbosity=0,
-        **{"n_estimators": 200, "max_depth": 2, "learning_rate": 0.05, "subsample": 0.8,
-           "colsample_bytree": 0.8, **p},
-    ))
+    from xgboost import XGBClassifier
+
+    return LabelEncodedClassifier(
+        XGBClassifier(
+            objective="multi:softprob",
+            eval_metric="mlogloss",
+            random_state=rs,
+            n_jobs=N_JOBS,
+            verbosity=0,
+            **{
+                "n_estimators": 200,
+                "max_depth": 2,
+                "learning_rate": 0.05,
+                "subsample": 0.8,
+                "colsample_bytree": 0.8,
+                **p,
+            },
+        )
+    )
 
 
 def _lightgbm(p: dict, rs: int):
-    return LGBMClassifier(class_weight="balanced", random_state=rs, n_jobs=N_JOBS, verbosity=-1,
-                          **{"n_estimators": 200, "num_leaves": 7, "learning_rate": 0.05,
-                             "min_child_samples": 30, "subsample": 0.8, "subsample_freq": 1,
-                             "colsample_bytree": 0.8, **p})
+    from lightgbm import LGBMClassifier
+
+    return LGBMClassifier(
+        class_weight="balanced",
+        random_state=rs,
+        n_jobs=N_JOBS,
+        verbosity=-1,
+        **{
+            "n_estimators": 200,
+            "num_leaves": 7,
+            "learning_rate": 0.05,
+            "min_child_samples": 30,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.8,
+            **p,
+        },
+    )
 
 
 def _svm(p: dict, rs: int):
     # SVC has no native probabilities. Platt (sigmoid) calibration is fitted with an internal
     # unshuffled CV on the training rows only (SVC(probability=True) is deprecated in sklearn 1.9).
     svc = SVC(kernel="rbf", class_weight="balanced", random_state=rs, **{"C": 1.0, "gamma": "scale", **p})
-    return _scaled(CalibratedClassifierCV(svc, method="sigmoid", ensemble=False,
-                                          cv=KFold(n_splits=5, shuffle=False)))
+    return _scaled(CalibratedClassifierCV(svc, method="sigmoid", ensemble=False, cv=KFold(n_splits=5, shuffle=False)))
 
 
 def _knn(p: dict, rs: int):
@@ -162,8 +194,7 @@ def make_ensembles(members: dict[str, object], random_state: int = 0) -> dict[st
         "soft_voting": VotingClassifier(estimators, voting="soft", n_jobs=1),
         "stacking": StackingClassifier(
             estimators,
-            final_estimator=LogisticRegression(max_iter=2000, class_weight="balanced",
-                                               random_state=random_state),
+            final_estimator=LogisticRegression(max_iter=2000, class_weight="balanced", random_state=random_state),
             stack_method="predict_proba",
             cv=KFold(n_splits=5, shuffle=False),
             n_jobs=1,
@@ -203,7 +234,10 @@ DEFAULT_WEIGHT_GRID = tuple(round(0.5 + 0.25 * i, 2) for i in range(11))  # 0.5,
 
 
 def tune_class_weights(
-    model, X_val: pd.DataFrame, y_val: pd.Series, grid: tuple[float, ...] = DEFAULT_WEIGHT_GRID,
+    model,
+    X_val: pd.DataFrame,
+    y_val: pd.Series,
+    grid: tuple[float, ...] = DEFAULT_WEIGHT_GRID,
 ) -> dict:
     """Grid-search per-class weights that maximize macro-F1 on `X_val`/`y_val`.
 
@@ -226,7 +260,7 @@ def tune_class_weights(
         pred = np.array(class_order)[(proba * w).argmax(axis=1)]
         f1 = macro_f1(y_val, pred)
         if f1 > best["macro_f1"]:
-            best = {"weights": dict(zip(class_order, w.tolist())), "macro_f1": f1}
+            best = {"weights": dict(zip(class_order, w.tolist(), strict=True)), "macro_f1": f1}
     return best
 
 
@@ -239,7 +273,8 @@ def save_model_choice(choice: dict, path: Path = MODEL_CHOICE_PATH) -> None:
     `choice` = {"model": name, "feature_set": tag, "params": {...}, "members": {member: params}}.
     `members` is only used by the ensembles (each member's tuned hyperparameters).
     """
-    path.write_text(json.dumps(choice, indent=2, sort_keys=True), encoding="utf-8")
+    with atomic_path(path) as tmp:
+        tmp.write_text(json.dumps(choice, indent=2, sort_keys=True), encoding="utf-8")
 
 
 def load_model_choice(path: Path = MODEL_CHOICE_PATH) -> dict:

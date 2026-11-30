@@ -22,19 +22,25 @@ import pandas as pd
 import requests
 
 from src import config
+from src.atomic import atomic_path
 
 CM_URL = "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics"
 LLAMA_URL = "https://stablecoins.llama.fi/stablecoincharts/all"
 CM_METRICS = ["AdrActCnt", "TxCnt", "HashRate", "CapMVRVCur", "FlowInExNtv", "FlowOutExNtv", "SplyExNtv", "SplyCur"]
-AVAILABLE_AFTER = pd.Timedelta("27h")   # day D (00:00) + 27h = 03:00 UTC on D+1
+AVAILABLE_AFTER = pd.Timedelta("27h")  # day D (00:00) + 27h = 03:00 UTC on D+1
 ONCHAIN_PATH = config.DATA_DIR / "external" / "btc_onchain.parquet"
 STABLE_PATH = config.DATA_DIR / "external" / "stablecoin_supply.parquet"
 
 
 def fetch_coinmetrics(start: str = "2017-01-01", session: requests.Session | None = None) -> pd.DataFrame:
     s = session or requests.Session()
-    params = {"assets": "btc", "metrics": ",".join(CM_METRICS), "frequency": "1d",
-              "start_time": start, "page_size": 10_000}
+    params = {
+        "assets": "btc",
+        "metrics": ",".join(CM_METRICS),
+        "frequency": "1d",
+        "start_time": start,
+        "page_size": 10_000,
+    }
     rows, url = [], CM_URL
     while url:
         resp = s.get(url, params=params, timeout=60)
@@ -42,7 +48,7 @@ def fetch_coinmetrics(start: str = "2017-01-01", session: requests.Session | Non
         body = resp.json()
         rows += body["data"]
         url, params = body.get("next_page_url"), None
-        time.sleep(0.7)   # community limit: 10 requests / 6 s
+        time.sleep(0.7)  # community limit: 10 requests / 6 s
     df = pd.DataFrame(rows)
     df["day"] = pd.to_datetime(df["time"], utc=True).dt.floor("D")
     out = df.set_index("day")[CM_METRICS].apply(pd.to_numeric, errors="coerce")
@@ -53,8 +59,13 @@ def fetch_stablecoins(session: requests.Session | None = None) -> pd.DataFrame:
     s = session or requests.Session()
     resp = s.get(LLAMA_URL, timeout=60)
     resp.raise_for_status()
-    rows = [{"day": pd.Timestamp(int(r["date"]), unit="s", tz="UTC").floor("D"),
-             "stablecoin_usd": float(r["totalCirculatingUSD"].get("peggedUSD", 0.0))} for r in resp.json()]
+    rows = [
+        {
+            "day": pd.Timestamp(int(r["date"]), unit="s", tz="UTC").floor("D"),
+            "stablecoin_usd": float(r["totalCirculatingUSD"].get("peggedUSD", 0.0)),
+        }
+        for r in resp.json()
+    ]
     return pd.DataFrame(rows).drop_duplicates("day", keep="last").set_index("day").sort_index()
 
 
@@ -69,11 +80,15 @@ def load_stablecoins() -> pd.DataFrame:
 def main() -> None:
     ONCHAIN_PATH.parent.mkdir(parents=True, exist_ok=True)
     cm = fetch_coinmetrics()
-    cm.to_parquet(ONCHAIN_PATH)
+    with atomic_path(ONCHAIN_PATH) as tmp:
+        cm.to_parquet(tmp)
     st = fetch_stablecoins()
-    st.to_parquet(STABLE_PATH)
-    print(f"on-chain: {len(cm)} days {cm.index.min():%Y-%m-%d} -> {cm.index.max():%Y-%m-%d}; "
-          f"stablecoins: {len(st)} days -> {ONCHAIN_PATH.parent}")
+    with atomic_path(STABLE_PATH) as tmp:
+        st.to_parquet(tmp)
+    print(
+        f"on-chain: {len(cm)} days {cm.index.min():%Y-%m-%d} -> {cm.index.max():%Y-%m-%d}; "
+        f"stablecoins: {len(st)} days -> {ONCHAIN_PATH.parent}"
+    )
 
 
 if __name__ == "__main__":

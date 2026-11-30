@@ -41,7 +41,7 @@ def test_five_day_binary_baselines_use_the_last_fully_realized_label():
     hourly = _hourly(n=24 * 60)
     b = TargetBuilder(hourly, hourly, 1, horizon=120)
     last = np.log(b.close / b.close.shift(120))
-    y = b.binary(hourly.index).dropna().loc[last.dropna().index[0]:]  # warm-up rows are dropped in the pipeline too
+    y = b.binary(hourly.index).dropna().loc[last.dropna().index[0] :]  # warm-up rows are dropped in the pipeline too
     base = baselines(y, b.fwd.reindex(y.index), last.reindex(y.index), [DOWN, UP], shift=120)
     # the momentum (persistence) label at t is the label of t-120, whose outcome is known at t
     assert (base["persistence_pred"][120:] == y.shift(120).to_numpy()[120:]).all()
@@ -60,7 +60,7 @@ def test_pinball_and_band_scores():
     y = np.array([0.0, 1.0, 2.0, 3.0])
     assert np.isclose(pinball(y, np.full(4, 1.5), 0.5), 0.5)
     q = {0.1: np.full(4, 0.5), 0.5: np.full(4, 1.5), 0.9: np.full(4, 2.5)}
-    s = band_scores("ret_5d", y, q)
+    s = band_scores(y, q)
     assert s["breach_above_q90"] == 0.25 and s["breach_below_q10"] == 0.25 and s["coverage_10_90"] == 0.5
 
 

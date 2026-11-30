@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -25,6 +25,9 @@ from binance.exceptions import BinanceAPIException, BinanceRequestException
 from requests.exceptions import RequestException
 
 from src import config
+from src.atomic import atomic_path
+from src.data.binance import klines_to_frame, to_ms
+from src.data.update import last_closed_open_time
 
 logger = logging.getLogger(__name__)
 
@@ -45,22 +48,17 @@ def make_client() -> Client:
     return client
 
 
-def _to_ms(ts: pd.Timestamp) -> int:
-    return int(ts.timestamp() * 1000)
-
-
-def _get_page_with_retry(client: Client, symbol: str, interval: str,
-                         start_ms: int, end_ms: int) -> list[list]:
+def _get_page_with_retry(client: Client, symbol: str, interval: str, start_ms: int, end_ms: int) -> list[list]:
     """Fetch one page of klines, retrying transient failures with exponential backoff."""
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            return client.get_klines(symbol=symbol, interval=interval, startTime=start_ms,
-                                     endTime=end_ms, limit=PAGE_LIMIT)
+            return client.get_klines(
+                symbol=symbol, interval=interval, startTime=start_ms, endTime=end_ms, limit=PAGE_LIMIT
+            )
         except BinanceAPIException as exc:
             if exc.status_code == 451:
                 raise RuntimeError(
-                    "Binance blocked this location (HTTP 451). "
-                    "Re-run with BINANCE_USE_DATA_API=1."
+                    "Binance blocked this location (HTTP 451). Re-run with BINANCE_USE_DATA_API=1."
                 ) from exc
             if exc.status_code not in RETRYABLE_STATUS or attempt == MAX_RETRIES:
                 raise
@@ -75,11 +73,10 @@ def _get_page_with_retry(client: Client, symbol: str, interval: str,
     raise AssertionError("unreachable")
 
 
-def fetch_klines(client: Client, symbol: str, interval: str,
-                 start: pd.Timestamp, end: pd.Timestamp) -> list[list]:
+def fetch_klines(client: Client, symbol: str, interval: str, start: pd.Timestamp, end: pd.Timestamp) -> list[list]:
     """Paginate through [start, end] (candle open times, inclusive)."""
     step_ms = INTERVAL_MS[interval]
-    start_ms, end_ms = _to_ms(start), _to_ms(end)
+    start_ms, end_ms = to_ms(start), to_ms(end)
     rows: list[list] = []
     while start_ms <= end_ms:
         page = _get_page_with_retry(client, symbol, interval, start_ms, end_ms)
@@ -87,21 +84,8 @@ def fetch_klines(client: Client, symbol: str, interval: str,
             break
         rows.extend(page)
         start_ms = page[-1][0] + step_ms
-        logger.info("Fetched %d rows, up to %s", len(rows),
-                    pd.to_datetime(page[-1][0], unit="ms", utc=True))
+        logger.info("Fetched %d rows, up to %s", len(rows), pd.to_datetime(page[-1][0], unit="ms", utc=True))
     return rows
-
-
-def klines_to_frame(rows: list[list]) -> pd.DataFrame:
-    """Convert raw kline lists to a typed DataFrame indexed by UTC open time."""
-    df = pd.DataFrame(rows, columns=config.KLINE_COLUMNS).drop(columns="ignore")
-    for col in ("open_time", "close_time"):
-        df[col] = pd.to_datetime(df[col], unit="ms", utc=True)
-    float_cols = config.PRICE_COLUMNS + [c for c in config.VOLUME_COLUMNS
-                                         if c != "number_of_trades"]
-    df[float_cols] = df[float_cols].astype("float64")
-    df["number_of_trades"] = df["number_of_trades"].astype("int64")
-    return df.set_index("open_time").sort_index()
 
 
 def snapshot_path(symbol: str, interval: str, start: pd.Timestamp, end: pd.Timestamp) -> Path:
@@ -112,7 +96,8 @@ def snapshot_path(symbol: str, interval: str, start: pd.Timestamp, end: pd.Times
 def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Timestamp) -> None:
     """Write the parquet file plus a provenance metadata JSON next to it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path)
+    with atomic_path(path) as tmp:
+        df.to_parquet(tmp)
     metadata = {
         "symbol": config.SYMBOL,
         "interval": config.BASE_INTERVAL,
@@ -121,34 +106,29 @@ def save_snapshot(df: pd.DataFrame, path: Path, start: pd.Timestamp, end: pd.Tim
         "first_open_time": df.index.min().isoformat(),
         "last_open_time": df.index.max().isoformat(),
         "row_count": len(df),
-        "collected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "collected_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "source": "Binance REST /api/v3/klines via python-binance",
         "python_binance_version": version("python-binance"),
     }
-    path.with_name(path.stem + "_metadata.json").write_text(json.dumps(metadata, indent=2))
+    with atomic_path(path.with_name(path.stem + "_metadata.json")) as tmp:
+        tmp.write_text(json.dumps(metadata, indent=2))
 
 
 def load_raw(path: Path | None = None) -> pd.DataFrame:
     """Load the frozen raw snapshot (default: the configured symbol/interval/cutoff)."""
-    path = path or snapshot_path(config.SYMBOL, config.BASE_INTERVAL,
-                                 config.START_DATE, config.CUTOFF_DATE)
+    path = path or snapshot_path(config.SYMBOL, config.BASE_INTERVAL, config.START_DATE, config.CUTOFF_DATE)
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. Run: python -m src.data.collect")
     return pd.read_parquet(path)
 
 
 def _parse_end(value: str) -> pd.Timestamp:
-    if value == "now":
-        # Last fully closed hourly candle.
-        return pd.Timestamp.now(tz="UTC").floor("h") - pd.Timedelta(hours=1)
-    return pd.Timestamp(value, tz="UTC")
+    return last_closed_open_time() if value == "now" else pd.Timestamp(value, tz="UTC")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--end", default=config.CUTOFF_DATE.isoformat(),
-                        help="last candle open time (UTC) or 'now'")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--end", default=config.CUTOFF_DATE.isoformat(), help="last candle open time (UTC) or 'now'")
     parser.add_argument("--force", action="store_true", help="overwrite existing snapshot")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

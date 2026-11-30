@@ -10,10 +10,11 @@ import numpy as np
 import pandas as pd
 
 from src import config
+from src.atomic import atomic_path
 from src.evaluation.agent_backtest import DEVELOPMENT, WINDOWS
 from src.evaluation.baselines import periods_per_year
 from src.evaluation.portfolio import bar_returns, performance, sharpe, sharpe_difference_test
-from src.llm_agent.brief import PROMPT_VERSION, SYSTEM_PROMPT, render
+from src.llm_agent.brief import SYSTEM_PROMPT, render
 from src.llm_agent.inputs import AgentInputs
 from src.llm_agent.llm import CachedLLM, parse_action
 from src.llm_agent.simulate import action_to_positions, simulate_positions
@@ -38,8 +39,9 @@ def bounds(window: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     return SHORT_WINDOWS[window] if window in SHORT_WINDOWS else WINDOWS[window][:2]
 
 
-def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_every: int = 25,
-               partial: bool = False) -> pd.DataFrame:
+def run_window(
+    ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_every: int = 25, partial: bool = False
+) -> pd.DataFrame:
     """Walk the window candle by candle; the LLM sees its own (long/short) position and last decisions.
 
     partial=True (with an offline CachedLLM) replays only the cached answers and stops at the first candle that
@@ -68,8 +70,9 @@ def run_window(ai: AgentInputs, llm: CachedLLM, interval: str, window: str, log_
             entry_px = row["close"] if new != 0 else None
         pos = new
         memory.append({"action": action, "close": row["close"], "next_ret_pct": None})
-        rows.append({"timestamp": t, "close": row["close"], "action": action, "position": pos,
-                     "valid": valid, "reason": reason})
+        rows.append(
+            {"timestamp": t, "close": row["close"], "action": action, "position": pos, "valid": valid, "reason": reason}
+        )
         if log_every and i % log_every == 0:
             logger.warning("%s %s %d/%d %s (%d new calls)", interval, window, i, len(tb), action, llm.calls)
     return pd.DataFrame(rows).set_index("timestamp")
@@ -98,22 +101,27 @@ def probe(ai: AgentInputs, llm: CachedLLM, n: int = 100, seed: int = 0) -> pd.Da
         brief = render(tb.loc[t], "1D", "FLAT (cash)", None, []).split("\nYOUR POSITION")[0]
         text = llm.ask(PROBE_SYSTEM, brief, max_tokens=800)
         try:
-            obj = json.loads(text[text.index("{"): text.rindex("}") + 1])
+            obj = json.loads(text[text.index("{") : text.rindex("}") + 1])
             year, up = int(obj.get("year", 0)), str(obj.get("next_30d", "")).upper() == "UP"
         except (ValueError, TypeError):
             year, up = 0, False
-        rows.append({"timestamp": t, "true_year": t.year, "guess_year": year,
-                     "true_up": bool(fwd[t] > 0), "guess_up": up})
+        rows.append(
+            {"timestamp": t, "true_year": t.year, "guess_year": year, "true_up": bool(fwd[t] > 0), "guess_up": up}
+        )
     return pd.DataFrame(rows)
 
 
 def probe_summary(p: pd.DataFrame) -> dict:
     years = p["true_year"].value_counts(normalize=True)
-    return {"n": len(p), "year_accuracy": float((p.true_year == p.guess_year).mean()),
-            "year_chance_best_constant": float(years.max()), "year_chance_uniform": 0.2,
-            "year_mean_abs_error": float((p.true_year - p.guess_year).abs().mean()),
-            "next30d_accuracy": float((p.true_up == p.guess_up).mean()),
-            "next30d_base_rate": float(max(p.true_up.mean(), 1 - p.true_up.mean()))}
+    return {
+        "n": len(p),
+        "year_accuracy": float((p.true_year == p.guess_year).mean()),
+        "year_chance_best_constant": float(years.max()),
+        "year_chance_uniform": 0.2,
+        "year_mean_abs_error": float((p.true_year - p.guess_year).abs().mean()),
+        "next30d_accuracy": float((p.true_up == p.guess_up).mean()),
+        "next30d_base_rate": float(max(p.true_up.mean(), 1 - p.true_up.mean())),
+    }
 
 
 # --------------------------------------------------------------------------- evaluation
@@ -121,9 +129,11 @@ def baselines(ai: AgentInputs, interval: str, window: str) -> dict[str, pd.Serie
     start, end = bounds(window)
     ind = ai.data.table(interval, "llm").loc[start:end]
     above = ((ind["close"] > ind["sma200"]) & ind["sma200"].notna()).astype(float)
-    return {"buy_and_hold": pd.Series(1.0, index=ind.index),
-            "trend_long_only": above,
-            "trend_long_short": above * 2 - 1}
+    return {
+        "buy_and_hold": pd.Series(1.0, index=ind.index),
+        "trend_long_only": above,
+        "trend_long_short": above * 2 - 1,
+    }
 
 
 def evaluate(ai: AgentInputs, decisions: dict[tuple[str, str], pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -134,35 +144,59 @@ def evaluate(ai: AgentInputs, decisions: dict[tuple[str, str], pd.DataFrame]) ->
     sel = json.loads((AGENT_RESULTS / "selection.json").read_text())["team"] if curves is not None else {}
     for (iv, win), dec in decisions.items():
         close = dec["close"]
-        strategies = {"llm:long_short": action_to_positions(dec["action"]),
-                      "llm:long_only": action_to_positions(dec["action"], long_only=True),
-                      **baselines(ai, iv, win)}
+        strategies = {
+            "llm:long_short": action_to_positions(dec["action"]),
+            "llm:long_only": action_to_positions(dec["action"], long_only=True),
+            **baselines(ai, iv, win),
+        }
         rets = {}
         for name, pos in strategies.items():
             sim = simulate_positions(close, pos.reindex(close.index), iv, funding)
-            metrics.append({"interval": iv, "window": win, "strategy": name, **performance(sim, iv),
-                            "invalid_answers": int((~dec["valid"]).sum()) if name.startswith("llm") else 0})
+            metrics.append(
+                {
+                    "interval": iv,
+                    "window": win,
+                    "strategy": name,
+                    **performance(sim, iv),
+                    "invalid_answers": int((~dec["valid"]).sum()) if name.startswith("llm") else 0,
+                }
+            )
             rets[name] = bar_returns(sim["equity"])
             if name.startswith("llm"):
                 late = simulate_positions(close, pos.reindex(close.index), iv, funding, delay_bars=1)
-                metrics.append({"interval": iv, "window": win, "strategy": name + " (1-candle delay)",
-                                **performance(late, iv)})
+                metrics.append(
+                    {"interval": iv, "window": win, "strategy": name + " (1-candle delay)", **performance(late, iv)}
+                )
         if curves is not None and win in ("2022_bear", "test") and iv in sel:
             c = curves[(curves.interval == iv) & (curves.window == win) & (curves.strategy == f"agent:{sel[iv]}")]
             if len(c):
                 eq = c.set_index("timestamp")["equity"]
                 rets["multi_agent"] = bar_returns(eq)
-                metrics.append({"interval": iv, "window": win, "strategy": "multi_agent",
-                                "total_return": float(eq.iloc[-1] / eq.iloc[0] - 1),
-                                "sharpe": sharpe(rets["multi_agent"].to_numpy(), periods_per_year(iv))})
+                metrics.append(
+                    {
+                        "interval": iv,
+                        "window": win,
+                        "strategy": "multi_agent",
+                        "total_return": float(eq.iloc[-1] / eq.iloc[0] - 1),
+                        "sharpe": sharpe(rets["multi_agent"].to_numpy(), periods_per_year(iv)),
+                    }
+                )
         for a in ("llm:long_short", "llm:long_only"):
             for b in ("buy_and_hold", "trend_long_only", "trend_long_short", "multi_agent"):
                 if b in rets:
-                    tests.append({"interval": iv, "window": win, "strategy": a, "versus": b,
-                                  **sharpe_difference_test(rets[a], rets[b], iv)})
+                    tests.append(
+                        {
+                            "interval": iv,
+                            "window": win,
+                            "strategy": a,
+                            "versus": b,
+                            **sharpe_difference_test(rets[a], rets[b], iv),
+                        }
+                    )
     return pd.DataFrame(metrics), pd.DataFrame(tests)
 
 
 def save(df: pd.DataFrame, name: str) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_csv(RESULTS_DIR / name, index=not isinstance(df.index, pd.RangeIndex))
+    with atomic_path(RESULTS_DIR / name) as tmp:
+        df.to_csv(tmp, index=not isinstance(df.index, pd.RangeIndex))

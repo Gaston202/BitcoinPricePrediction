@@ -25,6 +25,8 @@ from sklearn.feature_selection import f_classif, mutual_info_classif
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.atomic import atomic_path
+
 MAX_VALUE_SHARE = 0.95
 MIN_STD = 1e-8
 ANOVA_ALPHA = 0.05
@@ -55,8 +57,9 @@ def _discrete_mask(X: pd.DataFrame) -> np.ndarray:
     return np.array([pd.api.types.is_integer_dtype(X[c]) for c in X.columns])
 
 
-def relevance(X: pd.DataFrame, y: pd.Series, n_permutations: int = N_PERMUTATIONS,
-              random_state: int = 0) -> pd.DataFrame:
+def relevance(
+    X: pd.DataFrame, y: pd.Series, n_permutations: int = N_PERMUTATIONS, random_state: int = 0
+) -> pd.DataFrame:
     """Per-feature relevance to the label: ANOVA F/p-value and mutual information.
 
     ANOVA is the standard test for a continuous feature vs a categorical target.
@@ -69,17 +72,21 @@ def relevance(X: pd.DataFrame, y: pd.Series, n_permutations: int = N_PERMUTATION
     mi = mutual_info_classif(X, y, discrete_features=discrete, random_state=random_state)
 
     rng = np.random.default_rng(random_state)
-    null_mi = np.array([
-        mutual_info_classif(X, rng.permutation(y.to_numpy()), discrete_features=discrete,
-                            random_state=random_state)
-        for _ in range(n_permutations)
-    ])
-    out = pd.DataFrame({
-        "anova_f": f_stat,
-        "anova_p": p_value,
-        "mi": mi,
-        "mi_noise": np.quantile(null_mi, NOISE_QUANTILE, axis=0),
-    }, index=X.columns)
+    null_mi = np.array(
+        [
+            mutual_info_classif(X, rng.permutation(y.to_numpy()), discrete_features=discrete, random_state=random_state)
+            for _ in range(n_permutations)
+        ]
+    )
+    out = pd.DataFrame(
+        {
+            "anova_f": f_stat,
+            "anova_p": p_value,
+            "mi": mi,
+            "mi_noise": np.quantile(null_mi, NOISE_QUANTILE, axis=0),
+        },
+        index=X.columns,
+    )
     out["is_noise"] = (out["anova_p"] > ANOVA_ALPHA) & (out["mi"] <= out["mi_noise"])
     return out.sort_values("mi", ascending=False)
 
@@ -89,15 +96,15 @@ def correlated_pairs(corr: pd.DataFrame, threshold: float = CORR_THRESHOLD) -> p
     cols = corr.columns
     rows = [
         {"a": cols[i], "b": cols[j], "corr": corr.iloc[i, j]}
-        for i in range(len(cols)) for j in range(i + 1, len(cols))
+        for i in range(len(cols))
+        for j in range(i + 1, len(cols))
         if abs(corr.iloc[i, j]) > threshold
     ]
     pairs = pd.DataFrame(rows, columns=["a", "b", "corr"])
     return pairs.reindex(pairs["corr"].abs().sort_values(ascending=False).index)
 
 
-def drop_correlated(corr: pd.DataFrame, mi: pd.Series,
-                    threshold: float = CORR_THRESHOLD) -> dict[str, str]:
+def drop_correlated(corr: pd.DataFrame, mi: pd.Series, threshold: float = CORR_THRESHOLD) -> dict[str, str]:
     """Greedy pass over correlated pairs, strongest first: drop the member with lower MI.
 
     A pair is skipped once either member is already dropped, so a cluster of three
@@ -113,8 +120,9 @@ def drop_correlated(corr: pd.DataFrame, mi: pd.Series,
     return dropped
 
 
-def select_features(X: pd.DataFrame, y: pd.Series, corr_threshold: float = CORR_THRESHOLD,
-                    random_state: int = 0) -> dict:
+def select_features(
+    X: pd.DataFrame, y: pd.Series, corr_threshold: float = CORR_THRESHOLD, random_state: int = 0
+) -> dict:
     """Run the full selection pass on train data and return a JSON-ready manifest.
 
     The manifest lists the kept features (in their original column order) and,
@@ -129,8 +137,10 @@ def select_features(X: pd.DataFrame, y: pd.Series, corr_threshold: float = CORR_
     remaining = X.drop(columns=list(dropped))
     scores = relevance(remaining, y, random_state=random_state)
     for col in scores.index[scores["is_noise"]]:
-        dropped[col] = (f"noise: ANOVA p={scores.loc[col, 'anova_p']:.2f} and "
-                        f"MI={scores.loc[col, 'mi']:.4f} <= shuffled-label baseline")
+        dropped[col] = (
+            f"noise: ANOVA p={scores.loc[col, 'anova_p']:.2f} and "
+            f"MI={scores.loc[col, 'mi']:.4f} <= shuffled-label baseline"
+        )
 
     remaining = X.drop(columns=list(dropped))
     corr = remaining.corr(method="spearman")
@@ -169,7 +179,8 @@ def pca_transform(pipeline: Pipeline, X: pd.DataFrame) -> pd.DataFrame:
 
 
 def save_manifest(manifest: dict, path: Path = MANIFEST_PATH) -> None:
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    with atomic_path(path) as tmp:
+        tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def load_selected_features(path: Path = MANIFEST_PATH) -> list[str]:

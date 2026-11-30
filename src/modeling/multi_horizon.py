@@ -88,8 +88,14 @@ def make_base(name: str, params: dict | None, intraday: bool, seed: int = 0):
 
 
 # --- feature selection inside the window -------------------------------------------------------
-def select_window_features(X_tr: pd.DataFrame, y_tr: pd.Series, X_val: pd.DataFrame, y_val: pd.Series,
-                           counts: tuple[int, ...] = FEATURE_COUNTS, seed: int = 0) -> dict:
+def select_window_features(
+    X_tr: pd.DataFrame,
+    y_tr: pd.Series,
+    X_val: pd.DataFrame,
+    y_val: pd.Series,
+    counts: tuple[int, ...] = FEATURE_COUNTS,
+    seed: int = 0,
+) -> dict:
     Xs, ys = _tail(X_tr, SELECTION_MAX_ROWS), _tail(y_tr, SELECTION_MAX_ROWS)
     survivors = select_features(Xs, ys, random_state=seed)["selected"]
     mi = pd.Series(mutual_info_classif(Xs[survivors], ys, random_state=seed), index=survivors)
@@ -98,8 +104,15 @@ def select_window_features(X_tr: pd.DataFrame, y_tr: pd.Series, X_val: pd.DataFr
     scores = {}
     for n in options:
         cols = ranked[:n]
-        m = LGBMClassifier(n_estimators=200, num_leaves=7, learning_rate=0.05, min_child_samples=30,
-                           class_weight="balanced", random_state=seed, verbosity=-1).fit(X_tr[cols], y_tr)
+        m = LGBMClassifier(
+            n_estimators=200,
+            num_leaves=7,
+            learning_rate=0.05,
+            min_child_samples=30,
+            class_weight="balanced",
+            random_state=seed,
+            verbosity=-1,
+        ).fit(X_tr[cols], y_tr)
         scores[n] = log_loss(y_val, m.predict_proba(X_val[cols]), labels=m.classes_)
     best = min(scores, key=scores.get)
     return {"features": ranked[:best], "n_survivors": len(ranked), "val_logloss_by_count": scores}
@@ -201,8 +214,7 @@ def baselines(y: pd.Series, fwd: pd.Series, last_ret: pd.Series, classes, shift:
     }
 
 
-def block_bootstrap_pvalue(y, pred_model, pred_base, classes, block: int,
-                           n_boot: int = N_BOOT, seed: int = 0) -> float:
+def block_bootstrap_pvalue(y, pred_model, pred_base, classes, block: int, n_boot: int = N_BOOT, seed: int = 0) -> float:
     """Circular block bootstrap of macro-F1(model) - macro-F1(baseline). p = share of resamples <= 0."""
     y, pm, pb = map(np.asarray, (y, pred_model, pred_base))
     n = len(y)
@@ -245,8 +257,12 @@ def score_split(fitted, calibrated, weights, X, y, fwd, base: dict, classes, blo
 def beats_all_baselines(f1: float, auc: float, base: dict) -> bool:
     """docs/01 data-mining criterion as revised 2026-11-22: beat majority, persistence AND reversal
     on macro-F1, and persistence and reversal on ROC-AUC (a constant majority prediction has AUC 0.5)."""
-    return (f1 > base["majority_f1"] and f1 > base["persistence_f1"] and f1 > base["reversal_f1"]
-            and auc > max(0.5, base["persistence_auc"], base["reversal_auc"]))
+    return (
+        f1 > base["majority_f1"]
+        and f1 > base["persistence_f1"]
+        and f1 > base["reversal_f1"]
+        and auc > max(0.5, base["persistence_auc"], base["reversal_auc"])
+    )
 
 
 # --- the walk-forward -----------------------------------------------------------------------------
@@ -277,8 +293,25 @@ def tune_models(names, X_tr, y_tr, X_val, y_val, intraday: bool, n_trials: int, 
     return {n: models[n] for n in names}, params
 
 
-def run_target(features: pd.DataFrame, builder: TargetBuilder, target: str, model_names: list[str],
-               n_trials: int, windows: dict = WINDOWS, quarterly: bool = False, seed: int = 0, log=None):
+def _prediction_frame(cal_p, cal_pred, y, fwd, classes, wname: str, mname: str, target: str) -> pd.DataFrame:
+    """One model's calibrated test-window probabilities, with the truth, for the saved predictions file."""
+    pdf = pd.DataFrame(cal_p, index=y.index, columns=[f"p_{int(c)}" for c in classes])
+    pdf["y"], pdf["fwd"], pdf["window"], pdf["model"], pdf["target"] = y, fwd, wname, mname, target
+    pdf["cal_pred"] = cal_pred
+    return pdf
+
+
+def run_target(
+    features: pd.DataFrame,
+    builder: TargetBuilder,
+    target: str,
+    model_names: list[str],
+    n_trials: int,
+    windows: dict = WINDOWS,
+    quarterly: bool = False,
+    seed: int = 0,
+    log=None,
+):
     """Returns (window_rows, quarter_rows, predictions, meta) for one horizon and target."""
     classes = classes_for(target)
     bar_hours = builder.bar_hours
@@ -295,27 +328,31 @@ def run_target(features: pd.DataFrame, builder: TargetBuilder, target: str, mode
         sel = select_window_features(tr[feat_cols], y_tr, va[feat_cols], y_va, seed=seed)
         cols = sel["features"]
         models, params = tune_models(model_names, tr[cols], y_tr, va[cols], y_va, intraday, n_trials, seed)
-        meta[wname] = {"k": k, "features": cols, "n_survivors": sel["n_survivors"],
-                       "val_logloss_by_count": sel["val_logloss_by_count"], "params": params,
-                       "label_shares_train": y_tr.value_counts(normalize=True).round(4).to_dict()}
+        meta[wname] = {
+            "k": k,
+            "features": cols,
+            "n_survivors": sel["n_survivors"],
+            "val_logloss_by_count": sel["val_logloss_by_count"],
+            "params": params,
+            "label_shares_train": y_tr.value_counts(normalize=True).round(4).to_dict(),
+        }
         fwd, lr = builder.fwd.reindex(win.index), last_ret.reindex(win.index)
         base = baselines(y_win, fwd, lr, classes, shift=h)
         base_cols = {k2: v for k2, v in base.items() if not k2.endswith("_pred")}
+        head = {"target": target, "k": k, "n_features": len(cols), "n_window": len(win)}
         for mname, model in models.items():
             fitted, calibrated, w = fit_calibrated(model, tr[cols], y_tr, va[cols], y_va, classes)
             row, cal_p, cal_pred = score_split(fitted, calibrated, w, win[cols], y_win, fwd, base, classes, block)
-            rows.append({"window": wname, "model": mname, "target": target, "k": k, "n_features": len(cols),
-                         "n_window": len(win), **row, **base_cols})
-            pdf = pd.DataFrame(cal_p, index=win.index, columns=[f"p_{int(c)}" for c in classes])
-            pdf["y"], pdf["fwd"], pdf["window"], pdf["model"], pdf["target"] = y_win, fwd, wname, mname, target
-            pdf["cal_pred"] = cal_pred
-            preds.append(pdf)
+            rows.append({"window": wname, "model": mname, **head, **row, **base_cols})
+            preds.append(_prediction_frame(cal_p, cal_pred, y_win, fwd, classes, wname, mname, target))
             if quarterly:
                 qrows += quarterly_scores(features, builder, target, k, cols, model, start, end, classes, wname, mname)
         if log:
             best = max((r for r in rows if r["window"] == wname), key=lambda r: r["cal_f1"])
-            log(f"{target} window {wname}: done (k={k}, {len(cols)} features, best cal_f1 "
-                f"{best['cal_f1']:.3f} {best['model']} vs persistence {base['persistence_f1']:.3f})")
+            log(
+                f"{target} window {wname}: done (k={k}, {len(cols)} features, best cal_f1 "
+                f"{best['cal_f1']:.3f} {best['model']} vs persistence {base['persistence_f1']:.3f})"
+            )
     return pd.DataFrame(rows), pd.DataFrame(qrows), pd.concat(preds) if preds else pd.DataFrame(), meta
 
 
@@ -331,7 +368,7 @@ def quarterly_scores(features, builder, target, k, cols, model, start, end, clas
     edges.append(end + pd.Timedelta(seconds=1))
     h = builder.horizon
     last_ret = np.log(builder.close / builder.close.shift(h))
-    for q0, q1 in zip(edges[:-1], edges[1:]):
+    for q0, q1 in zip(edges[:-1], edges[1:], strict=True):
         tr, va, _ = window_splits(features, q0, end, embargo=h)
         q = features.loc[(features.index >= q0) & (features.index < q1)]
         parts = []
@@ -347,10 +384,18 @@ def quarterly_scores(features, builder, target, k, cols, model, start, end, clas
         cl = np.asarray(classes)
         cal_p = calibrated.predict_proba(q[cols])
         pred = cl[(cal_p * w).argmax(1)]
-        out.append({"window": wname, "quarter": str(q0.date()), "model": mname, "target": target,
-                    "n": len(q), "cal_f1": fast_macro_f1(y_q.to_numpy(), pred, cl),
-                    "cal_sign_auc": float(roc_auc_score(fwd.to_numpy() > 0, sign_score(cal_p, cl))),
-                    "persistence_f1": base["persistence_f1"]})
+        out.append(
+            {
+                "window": wname,
+                "quarter": str(q0.date()),
+                "model": mname,
+                "target": target,
+                "n": len(q),
+                "cal_f1": fast_macro_f1(y_q.to_numpy(), pred, cl),
+                "cal_sign_auc": float(roc_auc_score(fwd.to_numpy() > 0, sign_score(cal_p, cl))),
+                "persistence_f1": base["persistence_f1"],
+            }
+        )
     return out
 
 
@@ -358,22 +403,29 @@ def rank_models(results: pd.DataFrame, variant: str = "cal") -> pd.DataFrame:
     """Agreed rule + log-loss tiebreaker: windows beating persistence -> mean macro-F1 -> mean ROC-AUC
     -> lower mean log-loss. Also reports significant wins (bootstrap p < 0.05) and the shared sign-AUC."""
     g = results.groupby("model")
-    table = pd.DataFrame({
-        "windows_beating_persistence": g[f"{variant}_beats_persistence"].sum().astype(int),
-        "windows_significant": g["cal_lift_pvalue"].apply(lambda p: int((p < 0.05).sum())) if variant == "cal" else 0,
-        "mean_f1": g[f"{variant}_f1"].mean(),
-        "mean_auc": g[f"{variant}_auc"].mean(),
-        "mean_logloss": g[f"{variant}_logloss"].mean(),
-        "mean_sign_auc": g[f"{variant}_sign_auc"].mean(),
-        "mean_ece": g[f"{variant}_ece"].mean(),
-        "mean_f1_lift": g.apply(lambda d: (d[f"{variant}_f1"] - d["persistence_f1"]).mean(), include_groups=False),
-    })
+    table = pd.DataFrame(
+        {
+            "windows_beating_persistence": g[f"{variant}_beats_persistence"].sum().astype(int),
+            "windows_significant": g["cal_lift_pvalue"].apply(lambda p: int((p < 0.05).sum()))
+            if variant == "cal"
+            else 0,
+            "mean_f1": g[f"{variant}_f1"].mean(),
+            "mean_auc": g[f"{variant}_auc"].mean(),
+            "mean_logloss": g[f"{variant}_logloss"].mean(),
+            "mean_sign_auc": g[f"{variant}_sign_auc"].mean(),
+            "mean_ece": g[f"{variant}_ece"].mean(),
+            "mean_f1_lift": g.apply(lambda d: (d[f"{variant}_f1"] - d["persistence_f1"]).mean(), include_groups=False),
+        }
+    )
     if f"{variant}_beats_reversal" in results:
         table["windows_beating_reversal"] = g[f"{variant}_beats_reversal"].sum().astype(int)
         table["mean_f1_lift_vs_reversal"] = g.apply(
-            lambda d: (d[f"{variant}_f1"] - d["reversal_f1"]).mean(), include_groups=False)
+            lambda d: (d[f"{variant}_f1"] - d["reversal_f1"]).mean(), include_groups=False
+        )
     if variant == "cal" and "cal_lift_vs_reversal_pvalue" in results:
-        table["windows_significant_vs_reversal"] = g["cal_lift_vs_reversal_pvalue"].apply(lambda p: int((p < 0.05).sum()))
+        table["windows_significant_vs_reversal"] = g["cal_lift_vs_reversal_pvalue"].apply(
+            lambda p: int((p < 0.05).sum())
+        )
         table["windows_all_baselines"] = g["cal_beats_all_baselines"].sum().astype(int)
     table["neg_logloss"] = -table["mean_logloss"]
     table = table.sort_values(["windows_beating_persistence", "mean_f1", "mean_auc", "neg_logloss"], ascending=False)

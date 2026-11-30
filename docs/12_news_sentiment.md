@@ -66,10 +66,14 @@ sentiment word on only 505 days).
 | Spearman, score vs **same-day** return | ρ = +0.069, **p = 0.01** | ρ = +0.074, p = 0.10 | Headlines *describe* the day's move |
 | Spearman, score vs **next-day** return | ρ = −0.014, p = 0.62 | ρ = −0.049, p = 0.27 | No forecast |
 | Spearman, score vs next-day absolute return | ρ = −0.006, p = 0.82 | ρ = −0.019, p = 0.66 | No volatility forecast |
-| Granger, score → return (lags 1–3) | p = 0.67 / 0.68 / 0.28 | p = 0.10 / 0.29 / 0.43 | No |
-| Granger, return → score (lags 1–3) | **p < 0.0001** (F = 32 / 25 / 18) | p = 0.06 / 0.08 / 0.11 | News **follows** price |
-| Event study, 5 days after the most bullish 10% | −0.0% [−1.0%, +0.8%] | −1.2% [−3.2%, +0.5%] | Not different from an average day |
-| Event study, 5 days after the most bearish 10% | −0.2% [−1.2%, +0.7%] | +0.4% [−1.1%, +1.7%] | Not different from an average day |
+| Granger, score → return (lags 1–3 calendar days) | p = 0.83 / 0.75 / 0.92 | p = 0.34 / 0.42 / 0.39 | No |
+| Granger, return → score (lags 1–3 calendar days) | **p < 0.0001** (F = 32 / 19 / 14) | p = 0.07 / 0.05 / 0.07 (195 / 91 / 49 rows) | News **follows** price |
+| Event study, 5 days after the most bullish 10% | −0.0% [−1.2%, +1.1%] | −1.2% [−3.9%, +0.9%] | Not different from an average day |
+| Event study, 5 days after the most bearish 10% | −0.2% [−1.3%, +0.8%] | +0.4% [−1.4%, +2.0%] | Not different from an average day |
+
+Granger lags are calendar days: a regression row is used only when every lagged day has a score, so the
+lexicon (sentiment words on 505 days) keeps few rows at lags 2–3. The event-study intervals are 95% block-bootstrap
+intervals (blocks of 5 days), because the 5-day returns of nearby days overlap.
 
 The LLM's reading is the more precise of the two, and it shows the mechanism clearly: yesterday's price move
 strongly predicts today's news tone, but the news tone does not predict tomorrow's price.

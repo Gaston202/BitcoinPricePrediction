@@ -29,9 +29,13 @@ OBV_WINDOW = 20
 MFI_WINDOW = 14
 
 PAPER_INDICATOR_COLUMNS = [
-    "macd", "macd_signal", "macd_hist",
-    "stoch_k", "stoch_d",
-    "bb_pct_b", "bb_width",
+    "macd",
+    "macd_signal",
+    "macd_hist",
+    "stoch_k",
+    "stoch_d",
+    "bb_pct_b",
+    "bb_width",
     "roc_10",
     "williams_r",
     "cci_20",
@@ -45,16 +49,14 @@ def macd(close: pd.Series) -> pd.DataFrame:
     """MACD line, signal and histogram, divided by close to make them scale-free."""
     line = close.ewm(span=MACD_FAST, adjust=False).mean() - close.ewm(span=MACD_SLOW, adjust=False).mean()
     signal = line.ewm(span=MACD_SIGNAL, adjust=False).mean()
-    return pd.DataFrame({"macd": line / close, "macd_signal": signal / close,
-                         "macd_hist": (line - signal) / close})
+    return pd.DataFrame({"macd": line / close, "macd_signal": signal / close, "macd_hist": (line - signal) / close})
 
 
 def _rolling_range(df: pd.DataFrame, window: int) -> tuple[pd.Series, pd.Series]:
     return df["high"].rolling(window).max(), df["low"].rolling(window).min()
 
 
-def stochastic(df: pd.DataFrame, window: int = STOCH_WINDOW,
-               smooth: int = STOCH_SMOOTH) -> tuple[pd.Series, pd.Series]:
+def stochastic(df: pd.DataFrame, window: int = STOCH_WINDOW, smooth: int = STOCH_SMOOTH) -> tuple[pd.Series, pd.Series]:
     """%K = where close sits in the window's high-low range (0-100); %D = its moving average."""
     high, low = _rolling_range(df, window)
     k = 100 * (df["close"] - low) / (high - low)
@@ -67,8 +69,9 @@ def williams_r(df: pd.DataFrame, window: int = WILLIAMS_WINDOW) -> pd.Series:
     return -100 * (high - df["close"]) / (high - low)
 
 
-def bollinger(close: pd.Series, window: int = BOLLINGER_WINDOW,
-              n_std: float = BOLLINGER_STD) -> tuple[pd.Series, pd.Series]:
+def bollinger(
+    close: pd.Series, window: int = BOLLINGER_WINDOW, n_std: float = BOLLINGER_STD
+) -> tuple[pd.Series, pd.Series]:
     """%B (position inside the bands: 0 = lower, 1 = upper) and band width relative to the mean."""
     mean = close.rolling(window).mean()
     std = close.rolling(window).std()
@@ -114,24 +117,32 @@ def paper_indicators(df: pd.DataFrame) -> pd.DataFrame:
     close = df["close"]
     k, d = stochastic(df)
     pct_b, width = bollinger(close)
-    out = pd.concat([
-        macd(close),
-        pd.DataFrame({
-            "stoch_k": k, "stoch_d": d,
-            "bb_pct_b": pct_b, "bb_width": width,
-            "roc_10": close.pct_change(ROC_WINDOW),
-            "williams_r": williams_r(df),
-            "cci_20": commodity_channel_index(df),
-            "obv_slope": obv_slope(df),
-            "mfi_14": money_flow_index(df),
-            "bop": balance_of_power(df),
-        }),
-    ], axis=1)
+    out = pd.concat(
+        [
+            macd(close),
+            pd.DataFrame(
+                {
+                    "stoch_k": k,
+                    "stoch_d": d,
+                    "bb_pct_b": pct_b,
+                    "bb_width": width,
+                    "roc_10": close.pct_change(ROC_WINDOW),
+                    "williams_r": williams_r(df),
+                    "cci_20": commodity_channel_index(df),
+                    "obv_slope": obv_slope(df),
+                    "mfi_14": money_flow_index(df),
+                    "bop": balance_of_power(df),
+                }
+            ),
+        ],
+        axis=1,
+    )
     return out[PAPER_INDICATOR_COLUMNS]
 
 
-def build_features_with_indicators(df: pd.DataFrame, horizon: int = LABEL_HORIZON,
-                                   flat_threshold: float = FLAT_THRESHOLD) -> pd.DataFrame:
+def build_features_with_indicators(
+    df: pd.DataFrame, horizon: int = LABEL_HORIZON, flat_threshold: float = FLAT_THRESHOLD
+) -> pd.DataFrame:
     """build_features() plus the paper indicators, with the same NaN/inf row dropping."""
     base = build_features(df, horizon=horizon, flat_threshold=flat_threshold)
     combined = base.join(paper_indicators(df), how="left")

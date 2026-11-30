@@ -13,10 +13,21 @@ def _hourly(n=24 * 60, seed=0):
     high = np.maximum(open_, close) * (1 + rng.uniform(0, 0.003, n))
     low = np.minimum(open_, close) * (1 - rng.uniform(0, 0.003, n))
     vol = rng.uniform(100, 200, n)
-    return pd.DataFrame({"open": open_, "high": high, "low": low, "close": close, "volume": vol,
-                         "quote_asset_volume": vol * close, "number_of_trades": vol,
-                         "taker_buy_base_volume": vol / 2, "taker_buy_quote_volume": vol * close / 2,
-                         "filled": False}, index=idx)
+    return pd.DataFrame(
+        {
+            "open": open_,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": vol,
+            "quote_asset_volume": vol * close,
+            "number_of_trades": vol,
+            "taker_buy_base_volume": vol / 2,
+            "taker_buy_quote_volume": vol * close / 2,
+            "filled": False,
+        },
+        index=idx,
+    )
 
 
 def _bars(hourly, rule):

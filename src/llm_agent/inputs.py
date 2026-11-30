@@ -47,8 +47,10 @@ def zscore(s: pd.Series, window: int = 365) -> pd.Series:
     return (s - m) / sd
 
 
-_MONTHS = ("january|february|march|april|may|june|july|august|september|october|november|december|"
-           "jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec")
+_MONTHS = (
+    "january|february|march|april|may|june|july|august|september|october|november|december|"
+    "jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec"
+)
 _SCRUB = [
     (re.compile(r"\b(19|20)\d{2}s?\b"), "[year]"),
     (re.compile(rf"\b({_MONTHS})\b\.?", re.I), "[month]"),
@@ -112,6 +114,7 @@ class AgentInputs:
         self.headlines = load_headlines()
         from src.features.short_term import candidate_pool
         from src.modeling.price_targets import range_features
+
         self.bars4 = self.data.frames["4h"].dropna(subset=["close"])
         self.feats4 = candidate_pool(self.bars4, self.hourly, 4).join(range_features(self.bars4, 4))
         self.feats4 = self.feats4.replace([np.inf, -np.inf], np.nan)
@@ -146,16 +149,20 @@ class AgentInputs:
         # on-chain (day D usable from D + 27h)
         oc = self.onchain
         avail = oc.index + AVAILABLE_AFTER
-        derived = pd.DataFrame({
-            "active_addresses_z": zscore(oc["AdrActCnt"].rolling(7).mean()),
-            "tx_count_z": zscore(oc["TxCnt"].rolling(7).mean()),
-            "hash_rate_30d_chg_pct": (oc["HashRate"].rolling(7).mean().pct_change(30)) * 100,
-            "mvrv": oc["CapMVRVCur"],
-            "mvrv_30d_chg": oc["CapMVRVCur"].diff(30),
-            "exchange_netflow_7d_pct_of_reserve": ((oc["FlowInExNtv"] - oc["FlowOutExNtv"]).rolling(7).sum()
-                                                   / oc["SplyExNtv"]) * 100,
-            "exchange_reserve_30d_chg_pct": oc["SplyExNtv"].pct_change(30) * 100,
-        })
+        derived = pd.DataFrame(
+            {
+                "active_addresses_z": zscore(oc["AdrActCnt"].rolling(7).mean()),
+                "tx_count_z": zscore(oc["TxCnt"].rolling(7).mean()),
+                "hash_rate_30d_chg_pct": (oc["HashRate"].rolling(7).mean().pct_change(30)) * 100,
+                "mvrv": oc["CapMVRVCur"],
+                "mvrv_30d_chg": oc["CapMVRVCur"].diff(30),
+                "exchange_netflow_7d_pct_of_reserve": (
+                    (oc["FlowInExNtv"] - oc["FlowOutExNtv"]).rolling(7).sum() / oc["SplyExNtv"]
+                )
+                * 100,
+                "exchange_reserve_30d_chg_pct": oc["SplyExNtv"].pct_change(30) * 100,
+            }
+        )
         for col in derived:
             out[col] = asof(derived[col], avail, close_t)
 
@@ -183,9 +190,10 @@ class AgentInputs:
         titles = h["title"].astype(str).to_numpy()
         lo_pos = seen.searchsorted(close_t - pd.Timedelta("24h"), side="left")
         hi_pos = seen.searchsorted(close_t, side="left")
-        news = [[scrub(t) for t in titles[lo:hi][:MAX_HEADLINES]] for lo, hi in zip(lo_pos, hi_pos)]
+        news = [[scrub(t) for t in titles[lo:hi][:MAX_HEADLINES]] for lo, hi in zip(lo_pos, hi_pos, strict=False)]
         out["headlines"] = news
         from src.agents.news_sentiment import load_sentiment
+
         ns = load_sentiment("llm")
         if len(ns):
             ns = ns.set_index(pd.DatetimeIndex(pd.to_datetime(ns["day"], utc=True))).sort_index()

@@ -55,14 +55,23 @@ def test_baseline_scores_on_a_known_sequence():
 
 def test_evaluate_window_reports_raw_and_calibrated_scores():
     df = _daily_feature_frame()
-    train, val, window = window_splits(df, pd.Timestamp("2021-06-01", tz="UTC"),
-                                       pd.Timestamp("2021-12-31", tz="UTC"))
+    train, val, window = window_splits(df, pd.Timestamp("2021-06-01", tz="UTC"), pd.Timestamp("2021-12-31", tz="UTC"))
     from src.modeling.train import build_model
 
     model = build_model("logistic_regression")
     row = evaluate_window(model, train, val, window, FEATURE_COLUMNS)
-    for key in ("raw_f1", "raw_auc", "cal_f1", "cal_auc", "persistence_f1", "beats_persistence_raw",
-                "beats_persistence_cal", "dm_met_raw", "dm_met_cal", "n_window"):
+    for key in (
+        "raw_f1",
+        "raw_auc",
+        "cal_f1",
+        "cal_auc",
+        "persistence_f1",
+        "beats_persistence_raw",
+        "beats_persistence_cal",
+        "dm_met_raw",
+        "dm_met_cal",
+        "n_window",
+    ):
         assert key in row
     # Calibration only re-weights the argmax; probabilities and therefore AUC are unchanged.
     assert row["cal_auc"] == pytest.approx(row["raw_auc"])
@@ -75,8 +84,7 @@ def test_run_walk_forward_without_tuning_returns_one_row_per_window_and_model():
         "w1": (pd.Timestamp("2021-01-01", tz="UTC"), pd.Timestamp("2021-06-30", tz="UTC")),
         "w2": (pd.Timestamp("2022-01-01", tz="UTC"), pd.Timestamp("2022-06-30", tz="UTC")),
     }
-    out = run_walk_forward(df, FEATURE_COLUMNS, ["logistic_regression", "soft_voting"],
-                           windows=windows, n_trials=0)
+    out = run_walk_forward(df, FEATURE_COLUMNS, ["logistic_regression", "soft_voting"], windows=windows, n_trials=0)
     assert len(out) == 4
     assert set(out["window"]) == {"w1", "w2"}
     assert set(out["model"]) == {"logistic_regression", "soft_voting"}
@@ -93,9 +101,18 @@ def test_rank_models_orders_by_windows_won_then_mean_f1_then_auc():
         ("b", [0.45, 0.35], [0.60, 0.60], [0.36, 0.40]),
         ("c", [0.37, 0.35], [0.52, 0.52], [0.36, 0.34]),
     ]:
-        for w, (f1, auc, p) in enumerate(zip(f1s, aucs, per)):
-            rows.append({"window": f"w{w}", "model": model, "raw_f1": f1, "raw_auc": auc,
-                         "persistence_f1": p, "beats_persistence_raw": f1 > p, "dm_met_raw": False})
+        for w, (f1, auc, p) in enumerate(zip(f1s, aucs, per, strict=True)):
+            rows.append(
+                {
+                    "window": f"w{w}",
+                    "model": model,
+                    "raw_f1": f1,
+                    "raw_auc": auc,
+                    "persistence_f1": p,
+                    "beats_persistence_raw": f1 > p,
+                    "dm_met_raw": False,
+                }
+            )
     ranked = rank_models(pd.DataFrame(rows), variant="raw")
     assert list(ranked.index) == ["a", "c", "b"]
     assert ranked.loc["a", "windows_beating_persistence"] == 2

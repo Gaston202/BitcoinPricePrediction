@@ -27,22 +27,25 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pandas as pd
 import requests
 
 from src import config
+from src.atomic import atomic_path
 
 logger = logging.getLogger(__name__)
 
 NEWS_DIR = config.DATA_DIR / "external" / "news"
 HEADLINES_FILE = config.DATA_DIR / "external" / "news_headlines.parquet"
 COLUMNS = ["day", "source", "rank", "seen_at", "title", "domain", "url"]
+TIDY_COLUMNS = ["rank", "seen_at", "title", "domain", "url"]  # one source's rows, before day/source are added
 TIMEOUT = 60
 MAX_RETRIES = 4
 BLOCKED_PAUSE = 600.0  # after MAX_RETRIES failures in a row: pause, then try the same day again
+BLOCKED_ROUNDS = 3  # pauses per day before the day is skipped (a later run tries it again)
 
 # A headline must name Bitcoin or crypto to count (search APIs also match body text).
 RELEVANT = re.compile(r"\b(?:bitcoins?|btc|crypto|cryptocurrenc\w*)\b", re.IGNORECASE)
@@ -55,17 +58,28 @@ class NewsError(RuntimeError):
 # --------------------------------------------------------------------------- sources
 GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_QUERY = "(bitcoin OR btc) sourcelang:english"
+GDELT_MAX_RECORDS = 75  # the DOC API's most articles per request
 HN_URL = "https://hn.algolia.com/api/v1/search_by_date"
+HN_HITS = 200  # more than any day has: one page holds the whole day
+HN_TIMEOUT = (5, 20)  # (connect, read) seconds
+SECONDS_PER_DAY = 86_400
 
 
 def _day_bounds(day: pd.Timestamp) -> tuple[int, int]:
     start = int(day.timestamp())
-    return start, start + 86_400
+    return start, start + SECONDS_PER_DAY
 
 
 def fetch_gdelt(day: pd.Timestamp, session: requests.Session) -> list[dict]:
-    params = {"query": GDELT_QUERY, "mode": "artlist", "format": "json", "sort": "hybridrel",
-              "maxrecords": 75, "startdatetime": f"{day:%Y%m%d}000000", "enddatetime": f"{day:%Y%m%d}235959"}
+    params = {
+        "query": GDELT_QUERY,
+        "mode": "artlist",
+        "format": "json",
+        "sort": "hybridrel",
+        "maxrecords": GDELT_MAX_RECORDS,
+        "startdatetime": f"{day:%Y%m%d}000000",
+        "enddatetime": f"{day:%Y%m%d}235959",
+    }
     resp = session.get(GDELT_URL, params=params, timeout=TIMEOUT)
     text = resp.text.strip()
     if text.startswith("{"):
@@ -77,42 +91,54 @@ def fetch_gdelt(day: pd.Timestamp, session: requests.Session) -> list[dict]:
 
 def fetch_hn(day: pd.Timestamp, session: requests.Session) -> list[dict]:
     start, end = _day_bounds(day)
-    params = {"query": "bitcoin", "tags": "story", "hitsPerPage": 200,
-              "numericFilters": f"created_at_i>={start},created_at_i<{end}"}
+    params = {
+        "query": "bitcoin",
+        "tags": "story",
+        "hitsPerPage": HN_HITS,
+        "numericFilters": f"created_at_i>={start},created_at_i<{end}",
+    }
     # A fresh connection per request: long-lived keep-alive connections to Algolia were seen to
-    # stall far beyond the read timeout. (connect, read) timeouts keep a stuck call short.
-    resp = requests.get(HN_URL, params=params, timeout=(5, 20))
+    # stall far beyond the read timeout; separate connect and read timeouts keep a stuck call short.
+    resp = requests.get(HN_URL, params=params, timeout=HN_TIMEOUT)
     if resp.status_code != 200:
         raise NewsError(f"HN search answered {resp.status_code}")
-    return [{k: h.get(k) for k in ("title", "url", "created_at", "points", "num_comments")}
-            for h in resp.json().get("hits", [])]
+    return [
+        {k: h.get(k) for k in ("title", "url", "created_at", "points", "num_comments")}
+        for h in resp.json().get("hits", [])
+    ]
 
 
 def tidy_gdelt(articles: list[dict]) -> pd.DataFrame:
     if not articles:
-        return pd.DataFrame(columns=["rank", "seen_at", "title", "domain", "url"])
+        return pd.DataFrame(columns=TIDY_COLUMNS)
     df = pd.DataFrame(articles)
-    return pd.DataFrame({
-        "rank": range(len(df)),  # GDELT's relevance order, most relevant first
-        "seen_at": pd.to_datetime(df["seendate"], format="%Y%m%dT%H%M%SZ", utc=True),
-        "title": df["title"], "domain": df["domain"], "url": df["url"],
-    })
+    return pd.DataFrame(
+        {
+            "rank": range(len(df)),  # GDELT's relevance order, most relevant first
+            "seen_at": pd.to_datetime(df["seendate"], format="%Y%m%dT%H%M%SZ", utc=True),
+            "title": df["title"],
+            "domain": df["domain"],
+            "url": df["url"],
+        }
+    )
 
 
 def tidy_hn(hits: list[dict]) -> pd.DataFrame:
     if not hits:
-        return pd.DataFrame(columns=["rank", "seen_at", "title", "domain", "url"])
+        return pd.DataFrame(columns=TIDY_COLUMNS)
     df = pd.DataFrame(hits)
     df["points"] = pd.to_numeric(df["points"], errors="coerce").fillna(0)
     df = df.sort_values("points", ascending=False)  # community attention as the relevance rank
     url = df["url"].fillna("")
-    return pd.DataFrame({
-        "rank": range(len(df)),
-        "seen_at": pd.to_datetime(df["created_at"], utc=True),
-        "title": df["title"].fillna(""),
-        "domain": url.str.extract(r"https?://(?:www\.)?([^/]+)", expand=False).fillna("news.ycombinator.com"),
-        "url": url,
-    })
+    return pd.DataFrame(
+        {
+            "rank": range(len(df)),
+            "seen_at": pd.to_datetime(df["created_at"], utc=True),
+            "title": df["title"].fillna(""),
+            "domain": url.str.extract(r"https?://(?:www\.)?([^/]+)", expand=False).fillna("news.ycombinator.com"),
+            "url": url,
+        }
+    )
 
 
 SOURCES: dict[str, tuple[Callable, Callable, float, float]] = {
@@ -150,8 +176,13 @@ def cache_dir(source: str) -> Path:
     return NEWS_DIR / source
 
 
-def _fetch_with_retries(fetch: Callable, day: pd.Timestamp, session: requests.Session,
-                        wait: float = 30.0) -> list[dict]:
+def _cache_file(folder: Path, day: pd.Timestamp) -> Path:
+    return folder / f"{day:%Y-%m-%d}.json"
+
+
+def _fetch_with_retries(
+    fetch: Callable, day: pd.Timestamp, session: requests.Session, wait: float = 30.0
+) -> list[dict]:
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             return fetch(day, session)
@@ -162,44 +193,67 @@ def _fetch_with_retries(fetch: Callable, day: pd.Timestamp, session: requests.Se
     raise NewsError(f"no answer for {day:%Y-%m-%d} after {MAX_RETRIES} tries")
 
 
-def download(start: str, end: str, source: str = "hn", fetch: Callable | None = None,
-             gap: float | None = None) -> int:
-    """Fill the per-day cache of one source for [start, end]. Returns the days downloaded."""
+def download(start: str, end: str, source: str = "hn", fetch: Callable | None = None, gap: float | None = None) -> int:
+    """Fill the per-day cache of one source for [start, end]. Returns the days downloaded.
+
+    A day that still fails after BLOCKED_ROUNDS pauses (a permanent error, or a block that
+    outlasts them) is skipped without being cached, so the next run tries it again.
+    """
     default_fetch, _, default_gap, retry_wait = SOURCES[source]
     fetch, gap = fetch or default_fetch, default_gap if gap is None else gap
     folder = cache_dir(source)
     folder.mkdir(parents=True, exist_ok=True)
     days = pd.date_range(pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC"), freq="1D")
-    todo = [d for d in days if not (folder / f"{d:%Y-%m-%d}.json").exists()]
+    todo = [d for d in days if not _cache_file(folder, d).exists()]
     logger.info("%s: %d of %d days to download", source, len(todo), len(days))
     session = requests.Session()
+    downloaded = 0
     for i, day in enumerate(todo, 1):
-        while True:
+        raw = None
+        for round_ in range(1, BLOCKED_ROUNDS + 1):
             try:
                 raw = _fetch_with_retries(fetch, day, session, retry_wait)
                 break
             except NewsError as exc:  # long throttling block: wait it out, then resume
+                if round_ == BLOCKED_ROUNDS:
+                    logger.warning("%s; skipping %s (run again later to retry it)", exc, f"{day:%Y-%m-%d}")
+                    break
                 logger.warning("%s; pausing %.0f minutes", exc, BLOCKED_PAUSE / 60)
                 time.sleep(BLOCKED_PAUSE)
-        (folder / f"{day:%Y-%m-%d}.json").write_text(json.dumps(raw))
+        if raw is None:
+            continue
+        with atomic_path(_cache_file(folder, day)) as tmp:
+            tmp.write_text(json.dumps(raw))
+        downloaded += 1
         if i % 50 == 0 or i == len(todo):
             logger.info("%s: %d/%d days done (last %s, %d rows)", source, i, len(todo), f"{day:%Y-%m-%d}", len(raw))
         if gap and i < len(todo):
             time.sleep(gap)
-    return len(todo)
+    return downloaded
 
 
 # --------------------------------------------------------------------------- snapshot
-def build_snapshot(source: str = "hn", out: Path = HEADLINES_FILE) -> pd.DataFrame:
-    """Merge one source's cached days into the frozen headline table."""
-    frames = [tidy_day(json.loads(p.read_text()), pd.Timestamp(p.stem, tz="UTC"), source)
-              for p in sorted(cache_dir(source).glob("*.json"))]
+def build_snapshot(
+    source: str = "hn", out: Path = HEADLINES_FILE, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None
+) -> pd.DataFrame:
+    """Merge one source's cached days in [start, end] (default: all) into a frozen headline table.
+
+    The cache holds every day ever downloaded; the bounds let the forward test freeze only its own
+    days without touching the evaluation's snapshot.
+    """
+    days = [(pd.Timestamp(p.stem, tz="UTC"), p) for p in sorted(cache_dir(source).glob("*.json"))]
+    frames = [
+        tidy_day(json.loads(p.read_text()), day, source)
+        for day, p in days
+        if (start is None or day >= start) and (end is None or day <= end)
+    ]
     frames = [f for f in frames if len(f)]
     if not frames:
         raise NewsError(f"no relevant headlines cached in {cache_dir(source)}")
     df = pd.concat(frames, ignore_index=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out, index=False)
+    with atomic_path(out) as tmp:
+        df.to_parquet(tmp, index=False)
     return df
 
 

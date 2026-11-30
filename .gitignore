@@ -40,3 +40,17 @@ data/live/
 
 # Per-day news download cache (merged into data/external/news_headlines.parquet, which is committed)
 data/external/news/
+
+# Linter cache
+.ruff_cache/
+
+# Hugging Face Space upload folder (make space)
+dist/
+
+# AI assistant files: never committed
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Temporary files of src.atomic.atomic_path left by a killed writer
+.*.tmp

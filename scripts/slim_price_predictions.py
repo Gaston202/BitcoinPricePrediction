@@ -6,11 +6,17 @@ float32, for 1h and 4h bars. The full prediction files (about 20 MB) stay local.
     python scripts/slim_price_predictions.py
 """
 
+import sys
 from pathlib import Path
 
 import pandas as pd
 
-RES = Path(__file__).resolve().parents[1] / "reports" / "results" / "price_targets"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # run as a file: make src importable, like the other scripts
+
+from src.atomic import atomic_path  # noqa: E402
+
+RES = ROOT / "reports" / "results" / "price_targets"
 
 parts = []
 for h in ("1h", "4h"):
@@ -20,5 +26,6 @@ for h in ("1h", "4h"):
         parts.append(keep.assign(window=p["window"], target=t, horizon=h))
 out = pd.concat(parts)
 out.index.name = "open_time"
-out.to_parquet(RES / "predictions_slim.parquet")
+with atomic_path(RES / "predictions_slim.parquet") as tmp:
+    out.to_parquet(tmp)
 print(f"{len(out):,} rows, {(RES / 'predictions_slim.parquet').stat().st_size / 1e6:.1f} MB")

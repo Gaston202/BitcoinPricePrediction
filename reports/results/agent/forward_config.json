@@ -1,0 +1,179 @@
+{
+  "frozen_at": "2026-11-29T17:33:37+00:00",
+  "commit": "c2c20155faaa5726dfc363c8932648bb27ecf4ad",
+  "forward_start": "2026-10-01T00:00:00+00:00",
+  "selection": {
+    "chosen_on": "2023-01-01 -> 2025-06-30 (development period)",
+    "rule": "highest Sharpe on the development period",
+    "team": {
+      "1D": "core",
+      "1h": "core+sentiment",
+      "4h": "hybrid_lexicon"
+    },
+    "presets": {
+      "1D": {
+        "conviction_smoothing": 3,
+        "min_hold_bars": 6,
+        "min_rebalance": 0.25
+      },
+      "1h": {
+        "conviction_smoothing": 12,
+        "min_hold_bars": 2,
+        "min_rebalance": 0.35
+      },
+      "4h": {
+        "conviction_smoothing": 24,
+        "min_hold_bars": 12,
+        "min_rebalance": 0.25
+      }
+    }
+  },
+  "agent_config": {
+    "1D": {
+      "analysts": [
+        "trend",
+        "momentum",
+        "volatility",
+        "volume"
+      ],
+      "analyst_weights": {
+        "trend": 1.2,
+        "momentum": 1.0,
+        "volatility": 0.8,
+        "volume": 0.9,
+        "sentiment": 0.7,
+        "quant": 1.0,
+        "news": 0.8
+      },
+      "max_debate_rounds": 2,
+      "max_risk_rounds": 1,
+      "conviction_smoothing": 3,
+      "rating_thresholds": {
+        "buy": 0.4,
+        "overweight": 0.15,
+        "underweight": -0.15,
+        "sell": -0.4
+      },
+      "target_exposure": {
+        "Buy": 1.0,
+        "Overweight": 0.6,
+        "Underweight": 0.25,
+        "Sell": 0.0
+      },
+      "stop_atr_mult": 2.0,
+      "take_profit_atr_mult": 4.0,
+      "risk_profile": "neutral",
+      "high_vol_ratio": 1.5,
+      "conservative_cap": 0.5,
+      "min_rebalance": 0.25,
+      "min_hold_bars": 6,
+      "max_drawdown": 0.25,
+      "pause_bars_after_kill": 24,
+      "holding_bars": 6,
+      "memory_window": 200,
+      "memory_reweighting": true,
+      "initial_cash": 1000.0,
+      "fee": 0.001
+    },
+    "1h": {
+      "analysts": [
+        "trend",
+        "momentum",
+        "volatility",
+        "volume",
+        "sentiment",
+        "quant"
+      ],
+      "analyst_weights": {
+        "trend": 1.2,
+        "momentum": 1.0,
+        "volatility": 0.8,
+        "volume": 0.9,
+        "sentiment": 0.7,
+        "quant": 1.0,
+        "news": 0.8
+      },
+      "max_debate_rounds": 2,
+      "max_risk_rounds": 1,
+      "conviction_smoothing": 12,
+      "rating_thresholds": {
+        "buy": 0.4,
+        "overweight": 0.15,
+        "underweight": -0.15,
+        "sell": -0.4
+      },
+      "target_exposure": {
+        "Buy": 1.0,
+        "Overweight": 0.6,
+        "Underweight": 0.25,
+        "Sell": 0.0
+      },
+      "stop_atr_mult": 2.0,
+      "take_profit_atr_mult": 4.0,
+      "risk_profile": "neutral",
+      "high_vol_ratio": 1.5,
+      "conservative_cap": 0.5,
+      "min_rebalance": 0.35,
+      "min_hold_bars": 2,
+      "max_drawdown": 0.25,
+      "pause_bars_after_kill": 24,
+      "holding_bars": 6,
+      "memory_window": 200,
+      "memory_reweighting": true,
+      "initial_cash": 1000.0,
+      "fee": 0.001
+    },
+    "4h": {
+      "analysts": [
+        "trend",
+        "momentum",
+        "volatility",
+        "volume",
+        "sentiment",
+        "news"
+      ],
+      "analyst_weights": {
+        "trend": 1.2,
+        "momentum": 1.0,
+        "volatility": 0.8,
+        "volume": 0.9,
+        "sentiment": 0.7,
+        "quant": 1.0,
+        "news": 0.8
+      },
+      "max_debate_rounds": 2,
+      "max_risk_rounds": 1,
+      "conviction_smoothing": 24,
+      "rating_thresholds": {
+        "buy": 0.4,
+        "overweight": 0.15,
+        "underweight": -0.15,
+        "sell": -0.4
+      },
+      "target_exposure": {
+        "Buy": 1.0,
+        "Overweight": 0.6,
+        "Underweight": 0.25,
+        "Sell": 0.0
+      },
+      "stop_atr_mult": 2.0,
+      "take_profit_atr_mult": 4.0,
+      "risk_profile": "neutral",
+      "high_vol_ratio": 1.5,
+      "conservative_cap": 0.5,
+      "min_rebalance": 0.25,
+      "min_hold_bars": 12,
+      "max_drawdown": 0.25,
+      "pause_bars_after_kill": 24,
+      "holding_bars": 6,
+      "memory_window": 200,
+      "memory_reweighting": true,
+      "initial_cash": 1000.0,
+      "fee": 0.001
+    }
+  },
+  "news_scorer": "lexicon",
+  "not_tested": {
+    "hybrid_llm": "not selected on the development period; scoring the new days would spend OpenRouter quota"
+  }
+}

@@ -2,10 +2,19 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.features.engineering import (average_true_range, build_features, calendar_features,
-                                      chronological_split, interaction_features, lagged_returns,
-                                      momentum, rolling_volatility, rsi, trend_features,
-                                      volume_features)
+from src.features.engineering import (
+    average_true_range,
+    build_features,
+    calendar_features,
+    chronological_split,
+    interaction_features,
+    lagged_returns,
+    momentum,
+    rolling_volatility,
+    rsi,
+    trend_features,
+    volume_features,
+)
 from tests.test_clean import make_candles
 
 
@@ -15,10 +24,17 @@ def _daily_candles(n: int, seed: int = 0) -> pd.DataFrame:
     close = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, n)))
     idx = pd.date_range("2020-01-01", periods=n, freq="D", tz="UTC", name="open_time")
     volume = rng.uniform(50, 150, n)
-    return pd.DataFrame({
-        "open": close, "high": close * 1.01, "low": close * 0.99, "close": close,
-        "volume": volume, "taker_buy_base_volume": volume * rng.uniform(0.4, 0.6, n),
-    }, index=idx)
+    return pd.DataFrame(
+        {
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": volume,
+            "taker_buy_base_volume": volume * rng.uniform(0.4, 0.6, n),
+        },
+        index=idx,
+    )
 
 
 def test_lagged_returns_are_true_lags_of_the_one_day_return():
@@ -81,7 +97,10 @@ def test_calendar_features_are_cyclical_and_flag_weekends():
     # On the unit circle Sunday sits next to Monday, unlike the raw 6 vs 0.
     monday, sunday = out.iloc[0], out.iloc[6]
     tuesday = out.iloc[1]
-    dist = lambda a, b: np.hypot(a["dow_sin"] - b["dow_sin"], a["dow_cos"] - b["dow_cos"])
+
+    def dist(a, b):
+        return np.hypot(a["dow_sin"] - b["dow_sin"], a["dow_cos"] - b["dow_cos"])
+
     assert dist(monday, sunday) == pytest.approx(dist(monday, tuesday))
 
 

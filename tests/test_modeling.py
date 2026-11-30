@@ -11,9 +11,9 @@ from src.modeling.train import (
     build_model,
     evaluate,
     load_model_choice,
+    make_models,
     model_from_choice,
     save_model_choice,
-    make_models,
     split_X_y,
     tune_class_weights,
     weighted_predict,
@@ -44,8 +44,13 @@ ALL_CANDIDATES = set(BASE_MODEL_NAMES) | set(ENSEMBLE_NAMES)
 def test_make_models_returns_literature_candidates():
     # docs/09_literature_review.md section 2: base learners + two ensembles.
     assert set(BASE_MODEL_NAMES) == {
-        "logistic_regression", "random_forest", "gradient_boosting",
-        "xgboost", "lightgbm", "svm", "knn",
+        "logistic_regression",
+        "random_forest",
+        "gradient_boosting",
+        "xgboost",
+        "lightgbm",
+        "svm",
+        "knn",
     }
     assert set(ENSEMBLE_NAMES) == {"soft_voting", "stacking"}
     assert set(make_models()) == ALL_CANDIDATES
@@ -147,10 +152,12 @@ def test_tune_class_weights_fixes_a_flat_biased_model():
     # The model is biased toward flat for every row, exactly like the real random forest
     # (docs/05_modeling.md: 89% predicted flat vs. an actual 45% flat rate) -- but the true
     # label still nudges the probabilities, so there is real signal a better threshold can use.
-    proba = np.array([
-        [0.35, 0.45, 0.20] if t == DOWN else [0.20, 0.45, 0.35] if t == UP else [0.25, 0.50, 0.25]
-        for t in true_labels
-    ])
+    proba = np.array(
+        [
+            [0.35, 0.45, 0.20] if t == DOWN else [0.20, 0.45, 0.35] if t == UP else [0.25, 0.50, 0.25]
+            for t in true_labels
+        ]
+    )
     model = _StubProbaModel(proba)
     X = pd.DataFrame(index=range(n))
     y = pd.Series(true_labels)
@@ -167,8 +174,12 @@ def test_tune_class_weights_fixes_a_flat_biased_model():
 
 def test_model_choice_round_trips_through_json(tmp_path):
     path = tmp_path / "selected_model.json"
-    choice = {"model": "xgboost", "feature_set": "selected12",
-              "params": {"max_depth": 2, "learning_rate": 0.05}, "members": {}}
+    choice = {
+        "model": "xgboost",
+        "feature_set": "selected12",
+        "params": {"max_depth": 2, "learning_rate": 0.05},
+        "members": {},
+    }
     save_model_choice(choice, path)
     assert load_model_choice(path) == choice
 
@@ -176,7 +187,11 @@ def test_model_choice_round_trips_through_json(tmp_path):
 def test_model_from_choice_rebuilds_base_and_ensemble_models():
     base = model_from_choice({"model": "random_forest", "params": {"max_depth": 3}, "members": {}})
     assert base.get_params()["max_depth"] == 3
-    ens = model_from_choice({"model": "soft_voting", "params": {},
-                             "members": {"logistic_regression": {"C": 0.5}, "random_forest": {},
-                                         "lightgbm": {}, "svm": {}}})
+    ens = model_from_choice(
+        {
+            "model": "soft_voting",
+            "params": {},
+            "members": {"logistic_regression": {"C": 0.5}, "random_forest": {}, "lightgbm": {}, "svm": {}},
+        }
+    )
     assert ens.get_params()["logistic_regression__clf__C"] == 0.5

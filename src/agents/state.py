@@ -15,7 +15,7 @@ class Evidence:
     text: str
     direction: int
     strength: float
-    tag: str = ""          # machine-readable kind, used by debate rebuttal rules
+    tag: str = ""  # machine-readable kind, used by debate rebuttal rules
     analyst: str = ""
     discounted: float = 1.0  # set by the debate when the other side rebuts it
 
@@ -28,17 +28,17 @@ class Evidence:
 class AnalystReport:
     analyst: str
     title: str
-    score: float           # -1 (strongly bearish) ... +1 (strongly bullish)
-    confidence: float      # 0 = abstains / no data, 1 = very sure
+    score: float  # -1 (strongly bearish) ... +1 (strongly bullish)
+    confidence: float  # 0 = abstains / no data, 1 = very sure
     summary: str
     evidence: list[Evidence] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
-    weight: float = 1.0    # final weight after memory re-weighting
+    weight: float = 1.0  # final weight after memory re-weighting
 
 
 @dataclass
 class DebateTurn:
-    speaker: str           # "Bull Researcher" / "Bear Researcher"
+    speaker: str  # "Bull Researcher" / "Bear Researcher"
     round: int
     text: str
 
@@ -46,7 +46,7 @@ class DebateTurn:
 @dataclass
 class ResearchPlan:
     rating: str
-    conviction: float      # net bull - bear in [-1, 1]
+    conviction: float  # net bull - bear in [-1, 1]
     bull_strength: float
     bear_strength: float
     rationale: str
@@ -55,7 +55,7 @@ class ResearchPlan:
 
 @dataclass
 class TraderProposal:
-    action: str            # Buy / Hold / Sell
+    action: str  # Buy / Hold / Sell
     target_exposure: float
     current_exposure: float
     entry_price: float
@@ -66,7 +66,7 @@ class TraderProposal:
 
 @dataclass
 class RiskView:
-    speaker: str           # Aggressive / Conservative / Neutral Analyst
+    speaker: str  # Aggressive / Conservative / Neutral Analyst
     round: int
     target_exposure: float
     argument: str
@@ -75,14 +75,14 @@ class RiskView:
 @dataclass
 class FinalDecision:
     rating: str
-    action: str            # BUY / SELL / HOLD actually executed
+    action: str  # BUY / SELL / HOLD actually executed
     approved: bool
     target_exposure: float
     previous_exposure: float
     reasons: list[str]
     stop_loss: float | None = None
     take_profit: float | None = None
-    exit_reason: str | None = None   # "stop_loss" / "take_profit" / "kill_switch" when a hard limit forced the trade
+    exit_reason: str | None = None  # "stop_loss" / "take_profit" / "kill_switch" when a hard limit forced the trade
 
 
 @dataclass
@@ -99,7 +99,7 @@ class AgentState:
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        for r, rep in zip(d["reports"], self.reports):
-            for e, ev in zip(r["evidence"], rep.evidence):
+        for r, rep in zip(d["reports"], self.reports, strict=True):
+            for e, ev in zip(r["evidence"], rep.evidence, strict=True):
                 e["weight"] = ev.weight
         return d
