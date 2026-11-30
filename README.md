@@ -116,6 +116,9 @@ docs/
   12_news_sentiment.md           headlines, LLM vs lexicon scoring, predictive tests, look-ahead check
   13_agent_evaluation.md         business criterion: baselines, bootstrap, deflated Sharpe, ablation, sensitivity,
                                   forward test, trend-backbone experiment
+  14_rule_strategy.md            rules on the ML models: Binance fees, break-even fee, trend + ML overlays
+  15_llm_single_agent.md         single LLM agent (on-chain, news, ML inputs): leakage probe, test-window results
+  ML_models_explained.pdf        the ML models explained
   defense/                       demo script and jury Q&A for the oral defense
   project_guide.pdf              the whole project in one document
 notebooks/
@@ -127,8 +130,8 @@ notebooks/
   05_modeling.ipynb              walk-forward protocol, targets, per-window features, 9 models, calibration, live rerun
   06_evaluation.ipynb            baselines (incl. reversal), revised criterion, sign-AUC, calibration, stability
   07_modeling_iteration.ipynb    four iterations, what changed and why, saved final model
-  08_agent_evaluation.ipynb      the agent vs. seven baselines on every window, verdict, ablation, robustness
-  09_news_sentiment.ipynb        news coverage, scoring, predictive value, look-ahead check
+  08_agent_evaluation.ipynb      the single LLM agent and the final pick: design, results, robustness,
+                                 what it decides on, the pick (Inkling-2-Mini, 1h), scoreboard and verdict
 reports/figures/                 PNGs exported by the notebooks for the report
 src/
   config.py                      all constants (symbol, dates, gap threshold, fees)

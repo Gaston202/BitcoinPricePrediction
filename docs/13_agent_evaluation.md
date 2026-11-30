@@ -1,6 +1,6 @@
 # Agent Evaluation: the Business Criterion (CRISP-DM Phase 5)
 
-Notebook: `notebooks/08_agent_evaluation.ipynb`. Code: `src/evaluation/portfolio.py` (paper wallet, baselines,
+Notebook: the former `notebooks/08_agent_evaluation.ipynb`, in git history (commit `63c7ae0`); the current notebook 08 evaluates the final pick, the single LLM agent. Code: `src/evaluation/portfolio.py` (paper wallet, baselines,
 metrics, bootstrap test), `src/evaluation/agent_backtest.py` (data and windows), `src/evaluation/agent_experiments.py`
 (tuning, selection, evaluation, ablation, sensitivity, deflated Sharpe), `src/evaluation/deflated_sharpe.py`,
 `src/evaluation/forward_test.py`. Reproduce everything: `make agent` (= `python scripts/run_agent_evaluation.py all`,

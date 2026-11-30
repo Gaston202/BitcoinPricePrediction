@@ -5,6 +5,7 @@
 #   make news         download headlines (resumable) and freeze them
 #   make sentiment    lexicon scores; `make sentiment-llm` adds the LLM scores (needs OPENROUTER_API_KEY)
 #   make agent        agent experiments -> reports/results/agent/
+#   make rule         rules-based strategy on the two models (needs make agent) -> reports/results/rule/
 #   make forward      frozen agent on the data after the snapshot (frozen inputs)
 #   make seed         offline clone: copy the frozen Oct-Nov 2026 data into data/live/ (skipped once synced)
 #   make notebooks    execute every notebook in order
@@ -18,7 +19,7 @@ IMAGE ?= btc-dashboard
 DOCKER_PORT ?= 7860   # not PORT: many shells already export PORT for other tools
 NEWS_SOURCE ?= hn
 
-.PHONY: test lint data news sentiment sentiment-llm tune agent forward seed notebooks all docker-build docker-run space
+.PHONY: test lint data news sentiment sentiment-llm tune agent rule forward seed notebooks all docker-build docker-run space
 
 test:
 	$(PY) -m pytest -q
@@ -42,6 +43,9 @@ sentiment-llm:
 
 tune:
 	$(PY) scripts/run_agent_evaluation.py tune
+
+rule:
+	$(PY) scripts/run_rule_strategy.py
 
 agent:
 	$(PY) scripts/run_agent_evaluation.py all
