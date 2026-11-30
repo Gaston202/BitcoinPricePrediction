@@ -14,6 +14,7 @@
   <script src="/static/overview.js" defer></script>
   <script src="/static/finalpick.js" defer></script>
   <script src="/static/trading.js" defer></script>
+  <script src="/static/process.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -21,7 +22,8 @@
   <div class="wrap">
     <div class="brand"><span class="logo" aria-hidden="true">₿</span><h1>BTC Agent Trader</h1></div>
     <nav class="tabs" role="tablist" aria-label="Sections">
-      <button class="tab" role="tab" id="tabbtn-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
+      <button class="tab" role="tab" id="tabbtn-process" data-tab="process" aria-controls="tab-process" aria-selected="true">Process</button>
+      <button class="tab" role="tab" id="tabbtn-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="false">Overview</button>
       <button class="tab" role="tab" id="tabbtn-trading" data-tab="trading" aria-controls="tab-trading" aria-selected="false">Multi-agent trading</button>
     </nav>
     <div class="header-tools">
@@ -55,8 +57,21 @@
     <p>This page is newer than the server that sent it: the dashboard's files changed after the server started, so some
       sections may be missing. Stop <code>python -m dashboard</code> (Ctrl+C) and start it again.</p>
   </div>
+  <!-- ============================== PROCESS ============================== -->
+  <section id="tab-process" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-process">
+    <div class="p-intro">
+      <h2 class="headline">From raw data to a trading agent, step by step</h2>
+      <p class="secondary">The question: can a strategy reach a <b>higher Sharpe ratio than buy-and-hold Bitcoin</b> on an
+        unseen test window (2025-07-09 → 2026-09-30), net of 0.1% fees per side? These eight steps follow the project's
+        notebooks (CRISP-DM), from collecting the data to the final pick. Figures open full size on click.</p>
+    </div>
+    <div class="p-layout">
+      <nav class="p-rail" aria-label="Process steps"><ol id="processRail"></ol></nav>
+      <div class="p-steps" id="processSteps"></div>
+    </div>
+  </section>
   <!-- ============================== OVERVIEW ============================== -->
-  <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview">
+  <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-overview">
     <div id="overviewLoading" class="loading" role="status">Loading the final pick…</div>
     <div id="overviewError" class="card error-box" role="alert" hidden>
       <p id="overviewErrorText"></p>

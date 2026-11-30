@@ -16,7 +16,7 @@ function initTabs() {
     showTab(btn.dataset.tab);
     history.replaceState(null, "", location.search + "#" + btn.dataset.tab);  // a link or a refresh reopens the same tab
   }));
-  // An unknown hash (an old #figures link) keeps the Overview and drops the hash, never a blank page.
+  // An unknown hash (an old #figures link) keeps the Process tab and drops the hash, never a blank page.
   if (location.hash && !showTab(location.hash.slice(1))) history.replaceState(null, "", location.pathname + location.search);
 }
 
@@ -137,6 +137,7 @@ function initDataPill() {
 
 /* ------------------------------------------------------------------ boot */
 applyChartDefaults();
+renderProcess();
 initTabs();
 initToggles();
 initDataPill();

@@ -104,7 +104,7 @@ def page(browser):
 
 
 def _open_overview(page, base: str) -> None:
-    page.goto(f"{base}/", wait_until="networkidle")
+    page.goto(f"{base}/#overview", wait_until="networkidle")  # the page opens on the Process tab
     page.wait_for_selector("#overviewBody:not([hidden])", timeout=60_000)
 
 
@@ -239,12 +239,25 @@ def test_a_server_side_results_error_is_shown_in_the_section(page, server):
         page.click("#overviewBody [data-retry] >> nth=0")
 
 
-def test_an_old_figures_link_opens_the_overview(page, server):
+def test_an_old_figures_link_opens_the_process_tab(page, server):
     page.goto(f"{server}/#figures", wait_until="networkidle")
-    page.wait_for_selector("#overviewBody:not([hidden])", timeout=60_000)
-    assert page.locator(".tab").count() == 2
-    assert page.get_attribute("#tabbtn-overview", "aria-selected") == "true"
-    assert page.locator("#tab-overview.active").count() == 1 and not page.url.endswith("#figures")
+    page.wait_for_selector("#tab-process.active .p-step", timeout=60_000)
+    assert page.locator(".tab").count() == 3
+    assert page.get_attribute("#tabbtn-process", "aria-selected") == "true"
+    assert page.locator("#tab-process.active").count() == 1 and not page.url.endswith("#figures")
+
+
+def test_the_process_tab_shows_every_step_with_its_figures(page, server):
+    page.goto(f"{server}/", wait_until="networkidle")
+    assert page.locator("#tab-process.active").count() == 1  # the page opens on the project's story
+    assert page.locator("#processRail a").count() == page.locator(".p-step").count() == 8
+    broken = page.evaluate("[...document.querySelectorAll('.p-fig img')]"
+                           ".filter((i) => { i.loading = 'eager'; return !i.complete || !i.naturalWidth; }).length")
+    page.wait_for_function("[...document.querySelectorAll('.p-fig img')].every((i) => i.complete)", timeout=30_000)
+    assert page.locator(".p-fig.missing").count() == 0, broken
+    page.click("#tab-process [data-goto=overview]")
+    assert page.locator("#tab-overview.active").count() == 1 and page.url.endswith("#overview")
+    assert not page.errors
 
 
 def test_a_server_running_older_code_says_so_instead_of_an_empty_agent_card(page, server):

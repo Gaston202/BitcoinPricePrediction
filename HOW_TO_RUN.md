@@ -115,12 +115,16 @@ In the dashboard:
    Click it to see each input (prices, Fear & Greed, news: the news analyst abstains when its scores are stale),
    how many candles arrived since the snapshot, and **Sync now**. The two icons switch projector mode (larger text,
    higher contrast) and the light/dark theme; `?size=large` and `?theme=light` do the same from a bookmark.
-2. **Overview** - the final pick only, the single LLM agent (Inkling-2-Mini, hourly, `docs/15`): its verdict, its
+2. **Process** (opens first) - the project's story in eight steps, one per notebook (01-08): what we did, the key
+   numbers, the notebook's figures (served from `reports/figures`, click to open full size) and what we learned. A
+   step rail on the side jumps between steps; the last step links to the Overview. The text lives in
+   `dashboard/static/process.js`: update its numbers there when a notebook is rerun.
+3. **Overview** - the final pick only, the single LLM agent (Inkling-2-Mini, hourly, `docs/15`): its verdict, its
    numbers and its significance tests, read from `reports/results/llm_agent/`, and a **replay** of its cached
    decisions over the test window, hour by hour: the wallet against buy-and-hold, every position change marked on
    the price chart, and the model's written reason for each. **▶ Replay from the start**, a speed, **Jump to end**.
    No model runs, so it works without a GPU.
-3. **Multi-agent trading** - the earlier approach. First what it does right now (price, rating, BTC share and why),
+4. **Multi-agent trading** - the earlier approach. First what it does right now (price, rating, BTC share and why),
    whether it met the business criterion on each candle size (read from `reports/results/agent/`, the same numbers
    as `docs/13`) and how it compares with buy-and-hold and the SMA200 rule; **Details** holds the full results, the
    forward test, its test-window wallet, replays on recent data, each analyst's view, the price history and the

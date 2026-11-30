@@ -432,3 +432,51 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .sw.line.muted { background: var(--ink-muted); }
 .fp-long, .fp-short, .fp-cash { font-style: normal; }
 .fp-long { color: var(--series-1); } .fp-short { color: var(--series-2); } .fp-cash { color: var(--ink-muted); }
+
+/* ---- Process tab: the project's steps, one card per notebook, with a sticky step rail */
+.p-intro { display: flex; flex-direction: column; gap: var(--s1); max-width: 80ch; }
+.p-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.p-rail { position: sticky; top: calc(var(--header-h) + var(--s2)); }
+.p-rail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-half); }
+.p-rail a {
+  display: flex; align-items: center; gap: var(--s1); padding: var(--s1); border-radius: var(--radius);
+  color: var(--ink-2); text-decoration: none; font-size: var(--fs-sm);
+}
+.p-rail a:hover { background: var(--surface-2); color: var(--ink); }
+.p-rail a[aria-current] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.p-rail .n, .p-index {
+  display: grid; place-items: center; flex: none; border-radius: 50%;
+  border: var(--border-w) solid var(--border); color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+.p-rail .n { width: 24px; height: 24px; font-size: var(--fs-sm); }
+.p-rail a[aria-current] .n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.p-steps { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.p-step { scroll-margin-top: calc(var(--header-h) + var(--s2)); }
+.p-head { display: flex; align-items: center; gap: var(--s2); }
+.p-head h2 { font-size: var(--fs-xl); font-weight: 600; line-height: 1.2; }
+.p-index { width: 40px; height: 40px; font-size: var(--fs-lg); font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.p-did { max-width: 85ch; }
+.p-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s2); }
+.p-num { display: flex; flex-direction: column; gap: var(--s-half); padding: var(--s2); border-radius: var(--radius); background: var(--surface-2); }
+.p-num .v { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.p-num .l { font-size: var(--fs-sm); color: var(--ink-2); }
+.p-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.p-figs.one, .p-figs > .p-fig:only-child { grid-template-columns: minmax(0, 1fr); }
+.p-fig { margin: 0; display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+/* The notebook PNGs are drawn on a light background: a light frame keeps them readable in the dark theme. */
+.p-fig a { display: block; background: #fbfbf9; border: var(--border-w) solid var(--border); border-radius: var(--radius); padding: var(--s1); }
+.p-fig img { display: block; width: 100%; height: auto; }
+.p-fig figcaption { font-size: var(--fs-sm); color: var(--ink-2); }
+.p-fig.missing a { display: none; }
+.p-fig.missing figcaption::before { content: "Figure not found: rerun its notebook. "; color: var(--stale); }
+.p-learned { padding-left: var(--s2); border-left: 3px solid var(--accent); max-width: 85ch; }
+.p-cta { align-self: flex-start; }
+@media (max-width: 900px) {
+  .p-layout { grid-template-columns: minmax(0, 1fr); }
+  .p-rail { position: static; }  /* the header wraps to two rows here, so a sticky rail would slide under it */
+  .p-rail ol { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .p-rail a { white-space: nowrap; }
+  .p-figs { grid-template-columns: minmax(0, 1fr); }
+  .p-step { scroll-margin-top: calc(var(--header-h) * 2 + var(--s2)); }
+  .p-nums { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+}

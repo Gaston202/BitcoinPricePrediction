@@ -515,3 +515,19 @@ def test_a_nan_deflated_sharpe_is_left_out_not_sent_as_invalid_json(tmp_path):
 
     (tmp_path / results.DEFLATED_FILE).write_text(json.dumps({"dsr": float("nan"), "n_trials": 10}))
     assert results._deflated(tmp_path) is None
+
+
+def test_the_process_tab_figures_are_served_and_all_exist():
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import STATIC_DIR, app
+
+    files = sorted(set(re.findall(r'"([0-9]{2}_[a-z0-9_]+\.png)"', (STATIC_DIR / "process.js").read_text("utf-8"))))
+    assert len(files) >= 16
+    client = TestClient(app)
+    for name in files:
+        r = client.get(f"/figures/{name}")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png", name
+    assert client.get("/figures/../src/config.py").status_code == 404
