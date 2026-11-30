@@ -29,7 +29,7 @@ def test_no_qualifying_configuration_is_an_error_not_a_silent_pick():
     flat.hourly["close"] = 30_000.0
     flat.daily["close"], flat.daily["sma200"] = 30_000.0, 30_000.0
     with pytest.raises(ValueError, match="trades about as often"):
-        ev.tune_trend_control(flat, funding=pd.Series(dtype=float))
+        ev.tune_trend_control(flat, pd.Series(dtype=float), changes_per_hour=13 / 10_752)
 
 
 def test_the_control_keeps_a_position_for_the_minimum_hold():
@@ -55,7 +55,7 @@ class _FakeData:
 
 
 def test_the_control_is_chosen_on_development_by_sharpe_among_agent_like_trade_rates():
-    grid = ev.tune_trend_control(_FakeData(), funding=pd.Series(dtype=float))
+    grid = ev.tune_trend_control(_FakeData(), pd.Series(dtype=float), changes_per_hour=13 / 10_752)
     assert len(grid) == len(ev.CONTROL_BANDS_PCT) * len(ev.CONTROL_MIN_HOLD_HOURS) and grid["chosen"].sum() == 1
     chosen = grid[grid["chosen"]].iloc[0]
     assert chosen["qualifies"] and chosen["sharpe"] == grid[grid["qualifies"]]["sharpe"].max()
@@ -113,3 +113,19 @@ def test_the_evidence_script_refuses_any_prompt_but_the_frozen_v1():
     cmd = [sys.executable, "scripts/llm_final_pick_evidence.py", "dsr"]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     assert r.returncode != 0 and "frozen on prompt v1" in r.stderr
+
+
+def test_agreement_is_matched_by_strategy_name_not_row_order():
+    close = pd.Series(np.linspace(100, 110, 8), index=HOURS)
+    agent = pd.Series([0, 1, 1, 1, 1, 1, 1, 1], index=HOURS, dtype=float)
+    rivals = {"always_long": pd.Series(1.0, index=HOURS), "always_short": pd.Series(-1.0, index=HOURS)}
+    metrics, tests = ev.compare(close, {**rivals, "agent": agent}, pd.Series(dtype=float), "w", "agent")
+    agrees = metrics.set_index("strategy")["agrees_with_agent"]
+    assert agrees["always_long"] == 7 / 8 and agrees["always_short"] == 0 and agrees["agent (1-candle delay)"] == 1
+    assert set(tests["versus"]) == set(rivals)
+
+
+def test_a_stopped_run_without_cached_decisions_is_an_error():
+    empty = pd.DataFrame(columns=["close", "action"])
+    with pytest.raises(ValueError, match="no cached decisions"):
+        ev.test_window_trials({}, {"m": empty}, pd.Series(dtype=float))

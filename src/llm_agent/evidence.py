@@ -16,10 +16,11 @@ import itertools
 import numpy as np
 import pandas as pd
 
-from src.evaluation.agent_backtest import DEVELOPMENT, WINDOWS, MarketData
+from src.evaluation.agent_backtest import DEVELOPMENT, MarketData
 from src.evaluation.baselines import periods_per_year
 from src.evaluation.deflated_sharpe import deflated_sharpe
 from src.evaluation.portfolio import bar_returns, performance, sharpe_difference_test
+from src.llm_agent.agent import above_sma200
 from src.llm_agent.inputs import AgentInputs, sma200_distance_pct
 from src.llm_agent.simulate import action_to_positions, simulate_positions
 
@@ -30,10 +31,10 @@ FINAL_MODEL = "studio/unsloth/Inkling-2-Mini-GGUF"
 # minimum hold: hours before the position may change again.
 CONTROL_BANDS_PCT = (0.0, 1.0, 2.0, 3.0, 5.0, 7.5, 10.0)
 CONTROL_MIN_HOLD_HOURS = (0, 24, 72, 168, 336, 720)
-# The user's spec: about as many position changes as the agent (13 in the 10,752 test hours). A configuration
-# qualifies when its development rate is within this factor of that rate; returns play no part in the target.
-AGENT_CHANGES, AGENT_HOURS = 13, 10_752
+# The user's spec: about as many position changes as the agent (its rate on the test window, from its decisions).
+# A configuration qualifies when its development rate is within this factor of that rate; returns play no part.
 CHANGE_RATE_FACTOR = 2.0
+DEFLATED_FILE = "final_pick_deflated_sharpe.json"  # read by the dashboard (dashboard/results.py)
 
 # Runs on the test window that were stopped early (docs/15 §6): they still count as trials.
 STOPPED_EARLY = {"baidu/ernie-5.5-flash-preview:free": INTERVAL, "ollama/qwen3:8b": INTERVAL}
@@ -48,7 +49,8 @@ def forward_inputs() -> AgentInputs:
     ai = AgentInputs(ft.load_market_data(ft.load_config()))
     ai.funding = ft.extend_frozen(ai.funding, ft.FUNDING_FILE, "funding_rate")
     ai.fng = ft.extend_frozen(ai.fng, ft.FEAR_GREED_FILE, "fear_greed")
-    ai.headlines = pd.concat([ai.headlines, pd.read_parquet(ft.HEADLINES_FILE)], ignore_index=True)
+    headlines = pd.concat([ai.headlines, pd.read_parquet(ft.HEADLINES_FILE)], ignore_index=True)
+    ai.headlines = headlines.drop_duplicates(subset=["seen_at", "title"], keep="last")  # one copy at the seam
     return ai
 
 
@@ -78,13 +80,13 @@ def position_changes(pos: pd.Series) -> int:
     return int((pos != pos.shift(fill_value=0.0)).sum())
 
 
-def tune_trend_control(data: MarketData, funding: pd.Series) -> pd.DataFrame:
+def tune_trend_control(data: MarketData, funding: pd.Series, changes_per_hour: float) -> pd.DataFrame:
     """Every grid configuration on the development period; `chosen` marks the one the control uses.
 
     Rule (fixed before looking): among configurations whose rate of position changes is within
-    CHANGE_RATE_FACTOR of the agent's, the highest development Sharpe."""
+    CHANGE_RATE_FACTOR of the agent's (`changes_per_hour`), the highest development Sharpe."""
     close, dist = daily_trend(data, *DEVELOPMENT)
-    target = AGENT_CHANGES / AGENT_HOURS * len(close)
+    target = changes_per_hour * len(close)
     rows = []
     for band, hold in itertools.product(CONTROL_BANDS_PCT, CONTROL_MIN_HOLD_HOURS):
         pos = trend_control_positions(dist, band, hold)
@@ -116,8 +118,7 @@ def chosen_control(grid: pd.DataFrame) -> tuple[float, int]:
 def rival_positions(data: MarketData, start, end, band: float, hold: int) -> tuple[pd.Series, dict[str, pd.Series]]:
     """Hourly closes and every rival's positions: buy-and-hold, the 1h and 1D SMA200 rules, the tuned control."""
     close, dist = daily_trend(data, start, end)
-    hourly = data.table(INTERVAL, "llm").loc[start:end]
-    above_1h = ((hourly["close"] > hourly["sma200"]) & hourly["sma200"].notna()).astype(float)
+    above_1h = above_sma200(data.table(INTERVAL, "llm").loc[start:end])  # the same rule as agent.baselines
     return close, {
         "buy_and_hold": pd.Series(1.0, index=close.index),
         "trend_1h_long_short": above_1h * 2 - 1,
@@ -129,16 +130,20 @@ def rival_positions(data: MarketData, start, end, band: float, hold: int) -> tup
 def compare(
     close: pd.Series, positions: dict[str, pd.Series], funding: pd.Series, window: str, agent: str | None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Metrics of every strategy, and the paired bootstrap of `agent` (if given) against each of the others."""
+    """Metrics of every strategy, and the paired bootstrap of `agent` (if given) against each of the others.
+
+    With an agent, each row also says how often that strategy holds the agent's position (by name, not row order)."""
     metrics, rets = [], {}
     for name, pos in positions.items():
         sim = simulate_positions(close, pos.reindex(close.index), INTERVAL, funding)
         rets[name] = bar_returns(sim["equity"])
-        changes = position_changes(pos)
-        metrics.append({"window": window, "strategy": name, "position_changes": changes, **performance(sim, INTERVAL)})
+        row = {"window": window, "strategy": name, "position_changes": position_changes(pos)}
+        if agent:
+            row["agrees_with_agent"] = agreement(positions[agent], pos)
+        metrics.append({**row, **performance(sim, INTERVAL)})
         if name == agent:
             late = simulate_positions(close, pos.reindex(close.index), INTERVAL, funding, delay_bars=1)
-            metrics.append({"window": window, "strategy": name + " (1-candle delay)", **performance(late, INTERVAL)})
+            metrics.append({**row, "strategy": name + " (1-candle delay)", **performance(late, INTERVAL)})
     tests = [
         {"window": window, "strategy": agent, "versus": other, **sharpe_difference_test(rets[agent], r, INTERVAL)}
         for other, r in rets.items()
@@ -169,6 +174,8 @@ def test_window_trials(
             row = {"model": model, "interval": r.interval, "strategy": r.strategy, "complete": True}
             rows.append({**row, "sharpe": r.sharpe})
     for model, dec in stopped_early.items():
+        if dec.empty:
+            raise ValueError(f"no cached decisions for {model}: its run cannot be counted as a trial")
         for strategy, long_only in VARIANTS.items():
             pos = action_to_positions(dec["action"], long_only=long_only)
             sim = simulate_positions(dec["close"], pos, INTERVAL, funding)
@@ -222,7 +229,3 @@ def final_pick_dsr(returns: np.ndarray, trials: pd.DataFrame) -> dict:
         "dsr_spread_all_trials": deflated_sharpe(returns, every, n)["dsr"],
         "trials_for_dsr_below_95pct": trials_to_break(returns, complete),
     }
-
-
-def test_bounds() -> tuple[pd.Timestamp, pd.Timestamp]:
-    return WINDOWS["test"][:2]

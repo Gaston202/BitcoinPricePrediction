@@ -506,3 +506,12 @@ def test_the_final_pick_carries_its_deflated_sharpe_and_works_without_it(tmp_pat
     for f in results._final_files(results.LLM_RESULTS_DIR):
         shutil.copy(f, tmp_path / f.name)
     assert results.final_pick(tmp_path)["deflated"] is None  # evidence not run yet: the verdict still shows
+
+
+def test_a_nan_deflated_sharpe_is_left_out_not_sent_as_invalid_json(tmp_path):
+    import json
+
+    from dashboard import results
+
+    (tmp_path / results.DEFLATED_FILE).write_text(json.dumps({"dsr": float("nan"), "n_trials": 10}))
+    assert results._deflated(tmp_path) is None

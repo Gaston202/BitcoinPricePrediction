@@ -21,6 +21,7 @@ from src.data.external import load_funding
 from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
+from src.llm_agent.evidence import DEFLATED_FILE
 from src.llm_agent.simulate import action_to_positions, simulate_positions
 
 INTERVALS = ("1h", "4h", "1D")
@@ -277,16 +278,14 @@ def _final_files(results: Path) -> tuple[Path, Path, Path]:
     )
 
 
-DEFLATED_FILE = "final_pick_deflated_sharpe.json"  # scripts/llm_final_pick_evidence.py dsr (docs/15 §10.2)
-
-
 def _deflated(results: Path) -> dict[str, float] | None:
     """The final pick's deflated Sharpe ratio and the trials it counts, where that file has been written."""
-    path = results / DEFLATED_FILE
+    path = results / DEFLATED_FILE  # scripts/llm_final_pick_evidence.py dsr (docs/15 §10.2)
     if not path.exists():
         return None
     d = json.loads(path.read_text())
-    return {"dsr": float(d["dsr"]), "n_trials": int(d["n_trials"])}
+    dsr = _num(d.get("dsr"))
+    return None if dsr is None else {"dsr": dsr, "n_trials": int(d["n_trials"])}  # NaN is not valid JSON
 
 
 def _num(v: Any) -> float | None:

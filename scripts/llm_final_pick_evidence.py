@@ -50,11 +50,9 @@ def snapshot_data() -> MarketData:
 
 
 def run_dsr() -> None:
-    from src.data.external import load_funding
-
-    funding = load_funding()
     metrics = {m: pd.read_csv(ag.RESULTS_DIR / f"metrics_{tag}.csv") for m, tag in COMPLETED_RUNS.items()}
     ai = ev.AgentInputs()
+    funding = ai.funding
     stopped = {m: ag.replay_cached(ai, m, iv) for m, iv in ev.STOPPED_EARLY.items()}
     trials = ev.test_window_trials(metrics, stopped, funding)
     dec = decisions("test")
@@ -62,7 +60,7 @@ def run_dsr() -> None:
     result = ev.final_pick_dsr(bar_returns(sim["equity"]).to_numpy(), trials)
     result["stopped_early_hours"] = {m: len(d) for m, d in stopped.items()}
     ag.save(trials, "final_pick_trials.csv")
-    with atomic_path(ag.RESULTS_DIR / "final_pick_deflated_sharpe.json") as tmp:
+    with atomic_path(ag.RESULTS_DIR / ev.DEFLATED_FILE) as tmp:
         tmp.write_text(json.dumps(result, indent=1))
     print(trials.round(3).to_string(index=False), "\n", json.dumps(result, indent=1))
 
@@ -71,13 +69,13 @@ def run_control() -> None:
     from src.data.external import load_funding
 
     data, funding = snapshot_data(), load_funding()
-    grid = ev.tune_trend_control(data, funding)
+    agent = action_to_positions(decisions("test")["action"])
+    # Only the agent's rate of position changes is used for the tuning target; its returns play no part.
+    grid = ev.tune_trend_control(data, funding, ev.position_changes(agent) / len(agent))
     ag.save(grid, TUNING_FILE)
     band, hold = ev.chosen_control(grid)
-    close, rivals = ev.rival_positions(data, *ev.test_bounds(), band, hold)
-    agent = action_to_positions(decisions("test")["action"])
+    close, rivals = ev.rival_positions(data, *ag.bounds("test"), band, hold)
     metrics, tests = ev.compare(close, {"llm:long_short": agent, **rivals}, funding, "test", "llm:long_short")
-    metrics["agrees_with_agent"] = [ev.agreement(agent, p) for p in [agent, agent, *rivals.values()]]
     ag.save(metrics, "trend_control_test_metrics.csv")
     ag.save(tests, "trend_control_test_sharpe_tests.csv")
     print(f"chosen on development: band {band}%, minimum hold {hold} h")
@@ -98,8 +96,8 @@ def run_forward() -> None:
     dec = decisions("forward")
     agent = action_to_positions(dec["action"])
     metrics, tests = ev.compare(close, {"llm:long_short": agent, **rivals}, ai.funding, "forward", "llm:long_short")
-    metrics["agrees_with_agent"] = [ev.agreement(agent, p) for p in [agent, agent, *rivals.values()]]
-    metrics["invalid_answers"] = int((~dec["valid"]).sum())
+    is_agent = metrics["strategy"].str.startswith("llm:")
+    metrics["invalid_answers"] = is_agent * int((~dec["valid"]).sum())  # 0 for the rules, like agent.evaluate
     ag.save(metrics, f"forward_metrics_{TAG}.csv")
     ag.save(tests, f"forward_sharpe_tests_{TAG}.csv")
     print(metrics.round(3).to_string(index=False), "\n", tests.round(3).to_string(index=False))
