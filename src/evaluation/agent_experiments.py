@@ -1,4 +1,4 @@
-"""The agent experiments behind docs/13_agent_evaluation.md and notebooks/08_agent_evaluation.ipynb.
+"""The multi-agent experiments behind docs/13_agent_evaluation.md (and the former notebook 08, commit 63c7ae0).
 
 Order matters, because only the development period may be used to choose anything:
 

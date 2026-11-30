@@ -1,9 +1,35 @@
 # Likely jury questions, short answers
 
-Each answer gives the short version first and then the evidence, with where to find it. Numbers are those of
-`docs/13_agent_evaluation.md`.
+Each answer gives the short version first and then the evidence, with where to find it. The final pick's numbers
+are those of `docs/15_llm_single_agent.md`; the multi-agent trader's are those of `docs/13_agent_evaluation.md`.
 
-## The result
+## The final pick: the single LLM agent
+
+**What is your final agent?**
+One LLM (Inkling-2-Mini, run locally) decides every hour: LONG, SHORT through a 1x perpetual, FLAT or HOLD. It
+reads a brief with no dates or price levels: trend, on-chain, sentiment, scrubbed headlines and our ML models. On the
+test window: Sharpe 1.52 vs −0.31 for buy-and-hold, +82% vs −23%, worst loss −22% vs −54%, 13 position changes.
+It also passes with fills one candle late (1.52). → docs/15 §5–6.
+
+**Is it significant?**
+Against buy-and-hold, p = 0.03, the only result in the project below 0.05. The 95% interval (−0.09 to +4.11) just
+touches zero, so it is evidence, not proof. Against the 1h trend rule p = 0.007, and against the multi-agent p = 0.002.
+
+**The LLM has seen these years in training. Isn't that leakage?**
+We tested it. Shown 100 anonymised briefs, it names the year about half the time (chance about 20%) but guesses
+the next 30 days at or below the base rate. It recognises the era, but not what happened next. A window after the
+model's training data, which means live paper trading, is the clean exam. → docs/15 §3, §7.
+
+**Isn't it just the trend rule?**
+Mostly, and we say so: the prompt says the daily trend is the most reliable input. What it adds is patience and
+judged exits: 13 position changes against 386 for the hourly trend rule, which loses to fees (Sharpe −1.03).
+A run without the trend hint is the next step. → docs/15 §5, §8.
+
+**Did you tune the prompt on the test window?**
+No. Prompt `v1` was written once and never revised. The caveat: it skipped the agreed development check and went
+straight to the test window, so the result is one run of one prompt. → docs/15 §7.
+
+## The earlier approach: the multi-agent trader
 
 **Why isn't your result statistically significant?**
 The test window is 15 months, and the Sharpe gap on 4h is about 0.4. With Bitcoin's volatility, a gap that size
@@ -69,13 +95,15 @@ not the bottleneck; information was.
 **Why use an LLM at all if the news doesn't predict anything?**
 We did not know that before we tested it, and testing it was a research question in its own right. The LLM was the
 strongest affordable way to read headlines, and the word list was the control. The answer was negative for both,
-which is a finding in itself. The LLM never makes trading decisions: it only scores one day's headlines offline,
-the score is cached, and the team that uses LLM scores was never selected.
+which is a finding in itself. In the multi-agent trader the LLM only scored one day's headlines offline (cached),
+and the team that used those scores was never selected. In the final pick, the single LLM agent reads the scrubbed
+headlines among its other inputs; they are cited, but rarely change its decision (docs/15 §5).
 
-**Why not let an LLM make the decisions, like TradingAgents?**
-An LLM decision cannot be reproduced exactly (sampling, model updates), costs API calls on every candle, and
-cannot be backtested over tens of thousands of candles at a reasonable cost. Rules give the same decision for the same data and
-can be explained line by line. We kept TradingAgents' structure and replaced each prompt with a rule.
+**Why did the multi-agent trader use rules instead of an LLM, like TradingAgents?**
+Rules give the same decision for the same data, can be explained line by line, and can be backtested over tens of
+thousands of candles for free. We kept TradingAgents' structure and replaced each prompt with a rule. The single
+LLM agent came after: every answer is cached, so its backtest is exactly repeatable, and run locally it costs
+nothing.
 
 **Maybe the news source is the problem?**
 Possibly. Hacker News is free but tech-leaning, and it covers 80% of days. The study shows that this source
@@ -88,5 +116,6 @@ No, and it is not meant to. It is paper trading only and never sends an order. T
 money.
 
 **Is it reproducible?**
-`make agent` reruns the evaluation, `make forward` reruns the forward test, and the snapshot is frozen. The test
+`make llm` reruns the final pick's evaluation from its cached answers, `make agent` the multi-agent evaluation and
+`make forward` its forward test, and the snapshot is frozen. The test
 suite and ruff pass, and the dashboard runs offline in Replay mode.

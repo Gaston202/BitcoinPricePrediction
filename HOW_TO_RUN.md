@@ -115,12 +115,15 @@ In the dashboard:
    Click it to see each input (prices, Fear & Greed, news: the news analyst abstains when its scores are stale),
    how many candles arrived since the snapshot, and **Sync now**. The two icons switch projector mode (larger text,
    higher contrast) and the light/dark theme; `?size=large` and `?theme=light` do the same from a bookmark.
-2. **Overview** - answers three questions, in order: what the agent does right now (price, rating, BTC share and why),
-   whether it met the business criterion on each candle size (read from `reports/results/agent/`, the same numbers
-   as `docs/13`), and how it compares with buy-and-hold and the SMA200 rule (Sharpe ratio and worst loss, as charts
+2. **Overview** - opens with the final pick, the single LLM agent (Inkling-2-Mini, hourly, `docs/15`): its verdict,
+   its numbers, its test-window wallet against buy-and-hold and its significance tests, read from
+   `reports/results/llm_agent/` (the cached decisions: no model runs). Then the earlier approach, the multi-agent
+   trader, answers three questions: what it does right now (price, rating, BTC share and why), whether it met the
+   business criterion on each candle size (read from `reports/results/agent/`, the same numbers as `docs/13`), and
+   how it compares with buy-and-hold and the SMA200 rule (Sharpe ratio and worst loss, as charts
    or a table). **Details** holds the full results, the forward test, the test-window wallet, replays on recent
    data, each analyst's current view, the price history and the Fear & Greed index. The ⓘ marks explain the terms.
-3. **Agent trading** - choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
+3. **Multi-agent trading** - the multi-agent trader, since the final pick needs a local GPU. Choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
      the last 30-365 days, or the unseen test window.
    - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles. Local only:
@@ -186,7 +189,8 @@ ruff format --check .   # formatting (drop --check to apply it)
 | 07 | `07_modeling_iteration.ipynb` | Four iterations and the final model |
 | 08 | `08_agent_evaluation.ipynb` | The final pick, the single LLM agent: design, results, where the return came from, robustness, what it decides on, final scoreboard |
 
-Notebook 08 reads `reports/results/agent/`, produced by step 10b.
+Notebook 08 reads `reports/results/llm_agent/` and `reports/results/rule/` (step 10c) and, for the multi-agent
+comparison, `reports/results/agent/` (step 10b).
 
 ```powershell
 Get-ChildItem notebooks\0*.ipynb | ForEach-Object { jupyter nbconvert --to notebook --execute --inplace $_.FullName }
@@ -237,6 +241,21 @@ python scripts/run_agent_evaluation.py all                 # now also evaluates 
 
 Re-downloading the headlines (optional, ~1 h): `python -m src.data.news --source hn` then
 `python -m src.data.news --source hn --snapshot`, and `python -m src.agents.news_sentiment --scorer lexicon`.
+
+## 10c. The rule strategy and the single LLM agent (the final pick)
+
+The LLM's answers are cached in `data/external/llm_agent_responses*.jsonl`, so evaluating never calls a model:
+
+```powershell
+python scripts/run_rule_strategy.py                     # docs/14: trend + ML-model rules (~2 min)
+$env:LLM_AGENT_PROMPT = "v1"
+$env:OPENROUTER_MODEL = "studio/unsloth/Inkling-2-Mini-GGUF"; python scripts/run_llm_agent.py evaluate   # the final pick
+$env:OPENROUTER_MODEL = "anthropic/claude-haiku-5.5";         python scripts/run_llm_agent.py evaluate   # the runner-up
+```
+
+macOS/Linux: `make rule` / `make llm`. Results: `reports/results/rule/` and `reports/results/llm_agent/`. Making new
+decisions (`run_llm_agent.py run`) needs Unsloth Studio with Inkling-2-Mini on a local GPU, or an OpenRouter key and
+quota for Haiku; see `docs/15` §9 and `.env.example`.
 
 ## 11. Optional: rebuild the frozen snapshot
 
@@ -294,7 +313,7 @@ Do this only after you agree to make the dashboard public.
 6. Click **Apply** (or **Deploy Blueprint**). The first build takes 2–3 minutes; follow it under **Events** and
    **Logs**.
 7. Open the URL Render shows (`https://btc-agent-trader-….onrender.com`) and check both tabs: the Overview
-   verdict and a 4-hour Replay on **Agent trading**.
+   (the final pick and the multi-agent verdict) and a 4-hour Replay on **Multi-agent trading**.
 8. To deploy a later commit: the service → **Manual Deploy** → **Deploy latest commit**.
 
 Environment variables (all optional: the Blueprint sets the first two, and nothing is secret):

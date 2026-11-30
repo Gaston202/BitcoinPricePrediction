@@ -5,10 +5,19 @@ An ML model trained on historical Binance OHLCV data predicts the direction of B
 An AI agent combines those predictions with news sentiment and market indicators to make
 allocation decisions, and the strategy is evaluated through a historical backtest.
 
-The project follows **CRISP-DM**. Current status (2026-11-29): **Phases 1–5 are complete**, plus a forward test on
+The project follows **CRISP-DM**. Current status (2026-11-30): **Phases 1–5 are complete**, plus a forward test on
 data published after every choice was made.
 
-**What was built.** An ML model predicts the direction of the next 1h candle (**binary, LightGBM, Platt-calibrated**).
+**Final pick: a single LLM agent** ([`docs/15`](docs/15_llm_single_agent.md)). Inkling-2-Mini, run on a local GPU,
+decides every hour (LONG, SHORT through a 1x perpetual, FLAT or HOLD) from an anonymised brief: trend, on-chain,
+sentiment, scrubbed headlines and the team's ML models. On the unseen test window (2025-07-09 → 2026-09-30) it
+passes the business criterion: **Sharpe 1.52 vs −0.31 for buy-and-hold**, +82% vs −23%, worst loss −22% vs −54%,
+13 position changes, also with fills one candle late, and **p = 0.03**, the only significant result in the project.
+Limits: one prompt and one falling-market window; the model recognises the era (but not what came next), so live
+paper trading is the clean exam. Most of its return follows the daily trend; what it adds is patience and judged
+exits. The rule strategies on the ML models fail at retail fees ([`docs/14`](docs/14_rule_strategy.md)).
+
+**What was built before it.** An ML model predicts the direction of the next 1h candle (**binary, LightGBM, Platt-calibrated**).
 It beats the majority, persistence **and reversal** baselines in 4/4 walk-forward windows, but its edge is small:
 about 54% hourly accuracy, 61% on the most confident 5%. Price alone gives **no daily direction edge**. A **hybrid
 multi-agent trader** modelled on [TradingAgents](https://github.com/TauricResearch/TradingAgents) trades a $1,000
@@ -29,7 +38,7 @@ The ML model only runs in the 1h agent, which fails the business criterion, and 
 ranked last on every candle size, so it was not selected. **The agent that passes is rule-based.** News has no
 predictive value on its own ([`docs/12`](docs/12_news_sentiment.md)).
 
-**Business criterion verdict:** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32),
+**The multi-agent trader's verdict (the earlier approach):** on the unseen test window the agent's Sharpe beats buy-and-hold on 4h (−0.05 vs −0.32),
 also when every trade is filled one candle later. On 1D candles (+0.18 vs −0.34) the pass disappears with that delay
 (−1.04), so it does not count, and 1h fails. **No difference is statistically significant**, the Probabilistic
 Sharpe Ratio finds no evidence of a positive true Sharpe on the test window, and **a one-line 200-candle moving-average
@@ -265,8 +274,9 @@ python -m src.data.update --watch   # or keep the data up to date from a termina
   testable rules.
 * **Always up to date.** Each sync downloads only the candles that closed since the last one, plus futures funding
   rates and the Fear & Greed index. The frozen snapshot stays untouched for the notebooks.
-* **Dashboard.** Replay any period (including the newly synced data) or trade live on 1m-4h candles, and inspect every
-  decision's full pipeline. Paper trading only.
+* **Dashboard.** The Overview opens with the final pick's result (from its cached decisions), then the multi-agent
+  verdict. The multi-agent trader can replay any period (including the newly synced data) or trade live on 1m-4h
+  candles, with every decision's full pipeline. Paper trading only.
 
 Details and design choices: [`docs/11_rule_based_agents.md`](docs/11_rule_based_agents.md); evaluation:
 [`docs/13_agent_evaluation.md`](docs/13_agent_evaluation.md).

@@ -1,4 +1,4 @@
-"""Does daily news sentiment carry information about Bitcoin's next move? (notebook 09)
+"""Does daily news sentiment carry information about Bitcoin's next move? (docs/12; the former notebook 09)
 
 Alignment: the score of day D is known at the end of D, so it is compared with the return
 of day D+1 (`next_ret`). The same-day return (`same_ret`) is shown too: news that only
