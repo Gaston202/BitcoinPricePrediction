@@ -61,7 +61,7 @@ forward:
 seed:
 	$(PY) scripts/run_forward_test.py seed-live
 
-# Report and slide figures no notebook exports (agent pipeline, verdict, forward test, test wallets, news study).
+# Figures no notebook exports (agent pipeline, verdict, forward test, test wallets, news study).
 figures:
 	$(PY) scripts/make_final_figures.py
 

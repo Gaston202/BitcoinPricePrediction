@@ -1,8 +1,8 @@
-"""Figures for the final report and slides that no notebook exports: the agent pipeline, the verdict under
+"""Figures for the project guide and docs that no notebook exports: the agent pipeline, the verdict under
 both fill timings, the forward test, the multi-agent test-window wallets and the news event study.
 
 The last two were exported by the former notebooks 08 and 09 (commit 63c7ae0), which the single-LLM-agent notebook
-replaced; the report and slides still show them, so they are rebuilt here. Agent figures read
+replaced; both are kept, so they are rebuilt here. Agent figures read
 reports/results/agent/, so they show the same numbers as docs/13; the event study recomputes docs/12's table.
 
 Run: python scripts/make_final_figures.py (make figures)
