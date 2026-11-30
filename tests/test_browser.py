@@ -6,6 +6,9 @@ rendering can still receive every API answer with a 200, so only a browser catch
 Runs where Playwright and its Chromium are installed (CI's browser job):
     pip install playwright && python -m playwright install chromium
     python -m pytest -m browser
+
+Locally a missing Chromium or snapshot skips these tests. CI sets BROWSER_TESTS_REQUIRED=1, which turns every such
+skip into a failure, so a green browser job always means the tests ran.
 """
 
 import os
@@ -20,7 +23,22 @@ import requests
 
 from src import config
 
-playwright_api = pytest.importorskip("playwright.sync_api")
+REQUIRED = os.environ.get("BROWSER_TESTS_REQUIRED") == "1"
+
+
+def _unavailable(reason: str):
+    """Skip locally; fail where the browser tests are required (CI)."""
+    if REQUIRED:
+        pytest.fail(f"browser tests required but cannot run: {reason}", pytrace=False)
+    pytest.skip(reason, allow_module_level=True)
+
+
+try:
+    import playwright.sync_api as playwright_api
+except ImportError:
+    _unavailable("Playwright is not installed")
+if not any(config.RAW_DIR.glob("*.parquet")):
+    _unavailable("no raw snapshot")
 
 ROOT = Path(__file__).resolve().parents[1]
 READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every candle size
@@ -28,7 +46,6 @@ READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every c
 pytestmark = [
     pytest.mark.browser,
     pytest.mark.timeout(READY_TIMEOUT + 60),  # the first test also waits for the server's first overview
-    pytest.mark.skipif(not any(config.RAW_DIR.glob("*.parquet")), reason="no raw snapshot"),
 ]
 
 
@@ -71,7 +88,7 @@ def browser():
         try:
             chromium = p.chromium.launch()
         except playwright_api.Error as exc:
-            pytest.skip(f"Chromium is not installed for Playwright: {exc.message.splitlines()[0]}")
+            _unavailable(f"Chromium is not installed for Playwright: {exc.message.splitlines()[0]}")
         yield chromium
         chromium.close()
 
@@ -89,6 +106,19 @@ def page(browser):
 def _open_overview(page, base: str) -> None:
     page.goto(f"{base}/", wait_until="networkidle")
     page.wait_for_selector("#overviewBody:not([hidden])", timeout=60_000)
+
+
+def _wait_for_multi_agent(page) -> None:
+    """The multi-agent sections render on their tab once the server's replays are built."""
+    page.wait_for_selector("#multiBody:not([hidden])", state="attached", timeout=60_000)
+
+
+WALLET_POINTS = """() => { const d = Chart.getChart(document.getElementById('finalWallet'))?.data.datasets[0];
+    return d ? (d._data || d.data).length : 0; }"""  # _data: the full series behind Chart.js's decimated sample
+
+
+def _wallet_points(page) -> int:
+    return page.evaluate(WALLET_POINTS)
 
 
 def _chart_values(page, canvas_id: str) -> int:
@@ -112,11 +142,18 @@ def _series_values(page, canvas_id: str) -> dict[str, int]:
 
 def test_every_tab_renders_with_no_console_errors(page, server):
     _open_overview(page, server)
-    # The final pick (docs/15) leads: its verdict, its numbers and its wallet against buy-and-hold.
+    # The Overview is the final pick (docs/15): its verdict, its headline numbers, and its full test-window replay
+    # drawn at the end state, with every position change and its reason. An empty section once passed this test.
     assert "Passes" in page.inner_text("#finalHeadline") and "Inkling-2-Mini" in page.inner_text("#finalLead")
-    assert page.locator("#finalStats .stat").count() == 5 and page.locator("#finalTable tbody tr").count() == 3
-    assert _series_values(page, "finalWallet")["LLM agent"] > 10
-    # The earlier multi-agent approach: one verdict card per candle size, with its result, team and numbers.
+    stats = page.inner_text("#finalStats")
+    assert "+82.1%" in stats and "+1.52" in stats and "13" in stats, stats
+    assert page.locator("#finalTable tbody tr").count() == 3
+    page.wait_for_function("() => document.getElementById('fpCount').textContent === '13 of 13'")
+    assert _wallet_points(page) > 10_000 and page.locator("#fpReasons li").count() == 13
+    assert page.inner_text("#fpNow").startswith("29 Sep 2026")
+    assert page.locator("#tab-overview #verdicts, #tab-overview #nowPosition").count() == 0  # one agent per place
+    # The earlier multi-agent approach, on its own tab: one verdict card per candle size.
+    _wait_for_multi_agent(page)
     cards = page.locator("#verdicts > article")
     assert cards.count() == 3
     for i in range(3):
@@ -158,6 +195,7 @@ def test_a_section_that_cannot_render_says_so_and_the_rest_still_renders(page, s
 
     page.route("**/api/overview", without_headline)
     _open_overview(page, server)
+    _wait_for_multi_agent(page)
     verdict = page.locator("section:has(> #verdicts)")  # the message sits beside the cards' grid, not inside it
     assert "Couldn't load the verdict" in verdict.inner_text()
     assert verdict.locator("[data-retry]").count() == 1
@@ -219,8 +257,33 @@ def test_a_server_running_older_code_says_so_instead_of_an_empty_agent_card(page
 
     page.route("**/api/overview", old_payload)
     _open_overview(page, server)
+    _wait_for_multi_agent(page)
     assert "restart it" in page.inner_text("#nowWhy")
-    assert "Couldn't load the verdict" in page.inner_text("#overviewBody")
+    assert "Couldn't load the verdict" in page.inner_text("#tab-trading")
+    # No final pick in an old server's payload: the section says so instead of staying blank.
+    assert "Couldn't load the final pick" in page.inner_text("#overviewBody")
+
+
+def test_the_final_pick_replays_hour_by_hour_and_jumps_to_the_end(page, server):
+    _open_overview(page, server)
+    page.wait_for_function("() => document.getElementById('fpCount').textContent === '13 of 13'")
+    full = _wallet_points(page)
+    page.select_option("#fpSpeed", "720")
+    page.click("#fpPlay")  # from the end: replays from the first hour
+    page.wait_for_function(f"() => {{ const n = ({WALLET_POINTS})(); return n > 50 && n < {full}; }}")
+    assert page.inner_text("#fpPlay") == "⏸ Pause"
+    page.wait_for_function("() => document.querySelectorAll('#fpReasons li').length >= 1")
+    page.click("#fpEnd")
+    assert _wallet_points(page) == full and page.inner_text("#fpCount") == "13 of 13"
+    assert page.inner_text("#fpPlay") == "▶ Replay from the start" and page.is_disabled("#fpEnd")
+    assert page.errors == []
+
+
+def test_a_missing_replay_says_so_in_its_section(page, server):
+    page.route("**/api/final-pick/replay", lambda route: route.fulfill(status=404, body="no decisions"))
+    _open_overview(page, server)
+    page.wait_for_selector("#fpNow .section-error")
+    assert "Couldn't load the replay" in page.inner_text("#fpNow")
 
 
 def test_the_trading_tab_shows_real_prices_before_start_and_trades_after(page, server):
@@ -254,3 +317,24 @@ def test_the_trading_tab_shows_real_prices_before_start_and_trades_after(page, s
     page.wait_for_function("() => !document.getElementById('tradeStats').innerText.includes('—')")
     assert not page.is_disabled("#stopBtn") or page.inner_text("#statusPill") == "finished"
     assert page.errors == []
+
+
+def test_an_amber_dot_says_in_plain_words_which_input_is_behind(page, server):
+    def synced(route):
+        route.fulfill(json={**route.fetch().json(), "ok": True, "auto_sync": True, "code_changed": False})
+
+    def stale_news(route):
+        data = route.fetch().json()
+        if data.get("status") == "ready":
+            data["freshness"] = [
+                {"name": "Prices", "last": data["data"]["last"], "state": "ok", "note": "Last closed hourly candle."},
+                {"name": "News (4h agent)", "last": "2026-11-26", "state": "stale", "note": "Stale since 26 Nov 2026."},
+            ]
+        route.fulfill(json=data)
+
+    page.route("**/api/data/status", synced)
+    page.route("**/api/overview", stale_news)
+    _open_overview(page, server)
+    page.wait_for_function("() => document.getElementById('dataDot').className === 'dot stale'")
+    title = page.get_attribute("#dataPill", "title")
+    assert "News (4h agent) is behind" in title and "Prices are up to date" in title, title

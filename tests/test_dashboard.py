@@ -476,3 +476,19 @@ def test_the_page_and_its_scripts_are_revalidated_on_every_load():
     client = TestClient(app)
     for path in ("/", "/static/overview.js"):
         assert client.get(path).headers["cache-control"] == "no-cache", path
+
+
+def test_the_final_pick_replay_has_every_hour_and_every_position_change():
+    from fastapi.testclient import TestClient
+
+    from dashboard import results
+    from dashboard.app import app
+
+    r = TestClient(app).get("/api/final-pick/replay")
+    assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
+    d = r.json()
+    assert len(d["t"]) == len(d["close"]) == len(d["agent"]) == len(d["bh"]) == 10_752
+    fp = results.final_pick()
+    assert d["agent"][-1] == pytest.approx(1000 * (1 + fp["return"]), abs=0.01)
+    assert len(d["changes"]) == fp["position_changes"] == 13
+    assert d["changes"][0]["from"] == "FLAT" and all(c["reason"] for c in d["changes"])

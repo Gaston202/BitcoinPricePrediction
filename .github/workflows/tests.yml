@@ -47,5 +47,7 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m playwright install --with-deps chromium
-      - name: Browser smoke test
-        run: python -m pytest -q -m browser
+      - name: Browser smoke test (fails if any browser test is skipped)
+        env:
+          BROWSER_TESTS_REQUIRED: "1"
+        run: python -m pytest -q -m browser -rs

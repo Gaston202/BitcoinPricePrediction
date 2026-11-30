@@ -19,11 +19,12 @@ from typing import Any, Literal
 
 import pandas as pd
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from dashboard.results import LLM_RESULTS_DIR, default_teams, evaluation_summary
+from dashboard.results import LLM_RESULTS_DIR, default_teams, evaluation_summary, final_pick_replay
 from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
@@ -53,6 +54,7 @@ STARTED_AT = pd.Timestamp.now(tz="UTC")  # failures of sync attempts made before
 LIVE_OFF = "Live mode runs locally; this demo uses Replay"  # the read-only demo has no Live sessions either
 PREVIEW_POINTS = 1500  # price points sent for the chart before Start: smooth at any width, small to send
 LIVE_PREVIEW = pd.Timedelta(days=7)  # stored history shown before a Live session
+GZIP_MIN_BYTES = 2048  # compress larger answers: the final-pick replay is ~0.5 MB of JSON, ~5x smaller gzipped
 
 
 CODE_SUFFIXES = (".py", ".js", ".css", ".html")
@@ -248,6 +250,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="BTC Multi-Agent Trader", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.add_middleware(GZipMiddleware, minimum_size=GZIP_MIN_BYTES)
 
 
 @app.middleware("http")
@@ -274,6 +277,21 @@ def overview() -> JSONResponse:
     if snapshot.get("status") != "ready":
         return ok({**snapshot, "evaluation": _evaluation()})  # the verdict needs no build: show it while one runs
     return ok({**snapshot, "freshness": current_freshness(snapshot), "evaluation": _evaluation()})
+
+
+_replay_cache: tuple[tuple, dict | None] | None = None
+
+
+@app.get("/api/final-pick/replay")
+def final_pick_replay_data() -> JSONResponse:
+    """The final pick's cached decisions, hour by hour, for the Overview's replay. Re-read when its files change."""
+    global _replay_cache
+    key = files_fingerprint((LLM_RESULTS_DIR,), (".csv",))
+    if not (_replay_cache and _replay_cache[0] == key):
+        _replay_cache = (key, final_pick_replay())
+    if _replay_cache[1] is None:
+        raise HTTPException(404, "no reports/results/llm_agent/ decisions for the final pick: run make llm")
+    return ok(_replay_cache[1])
 
 
 @app.post("/api/overview/refresh")
