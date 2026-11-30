@@ -106,6 +106,13 @@ async function retryOverview() {
 }
 
 /* ------------------------------------------------------------------ 0. the final pick (docs/15) */
+/* The p-value is one comparison; the deflated Sharpe counts every strategy tried on the test window. */
+function deflatedNote(d) {
+  if (!d) return "";
+  const verdict = d.dsr >= 0.95 ? "still significant" : "not significant";
+  return `Deflated for the ${d.n_trials} strategies tried on this window it is ${verdict} (DSR ${d.dsr.toFixed(2)}; docs/15 §10). `;
+}
+
 function renderFinalPick(ev) {
   if (ev.error) throw serverError(ev.error);
   const f = ev.final_pick;
@@ -119,6 +126,7 @@ function renderFinalPick(ev) {
   const significant = f.significant ? "significant" : "not significant";
   $("#finalLead").textContent = `${CANDLE[f.interval]} decisions on data the agent was never tuned on (${fmt.range(f.from, f.to)}), with ${f.model}. `
     + `${late} with fills one candle late (Sharpe ${fmt.signed(f.late_sharpe)}), and the gap over buy-and-hold is ${significant} (p = ${fmt.prob(bh.p_value)}). `
+    + deflatedNote(f.deflated)
     + "Caveats: one prompt, one falling-market window, and the model recognises the era (docs/15 §3, §7).";
   $("#finalStats").innerHTML = [
     stat("Return", `${fmt.frac(f.return, 1)} <span class="small secondary">vs ${fmt.frac(bh.return, 1)}</span>`),

@@ -145,6 +145,7 @@ def test_every_tab_renders_with_no_console_errors(page, server):
     # The Overview is the final pick (docs/15): its verdict, its headline numbers, and its full test-window replay
     # drawn at the end state, with every position change and its reason. An empty section once passed this test.
     assert "Passes" in page.inner_text("#finalHeadline") and "Inkling-2-Mini" in page.inner_text("#finalLead")
+    assert "not significant (DSR 0.81" in page.inner_text("#finalLead")  # docs/15 §10.2, next to p = 0.03
     stats = page.inner_text("#finalStats")
     assert "+82.1%" in stats and "+1.52" in stats and "13" in stats, stats
     assert page.locator("#finalTable tbody tr").count() == 3

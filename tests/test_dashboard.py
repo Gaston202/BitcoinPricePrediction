@@ -492,3 +492,17 @@ def test_the_final_pick_replay_has_every_hour_and_every_position_change():
     assert d["agent"][-1] == pytest.approx(1000 * (1 + fp["return"]), abs=0.01)
     assert len(d["changes"]) == fp["position_changes"] == 13
     assert d["changes"][0]["from"] == "FLAT" and all(c["reason"] for c in d["changes"])
+
+
+def test_the_final_pick_carries_its_deflated_sharpe_and_works_without_it(tmp_path):
+    import json
+    import shutil
+
+    from dashboard import results
+
+    fp = results.final_pick()
+    saved = json.loads((results.LLM_RESULTS_DIR / results.DEFLATED_FILE).read_text())
+    assert fp["deflated"] == {"dsr": pytest.approx(saved["dsr"]), "n_trials": saved["n_trials"]}
+    for f in results._final_files(results.LLM_RESULTS_DIR):
+        shutil.copy(f, tmp_path / f.name)
+    assert results.final_pick(tmp_path)["deflated"] is None  # evidence not run yet: the verdict still shows
