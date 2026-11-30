@@ -293,16 +293,31 @@ def final_pick_curves(decisions: pd.DataFrame, interval: str) -> dict[str, pd.Da
     return {"agent": agent, "bh": hold}
 
 
+def _final_rows(path: Path) -> pd.DataFrame:
+    """The final pick's interval and test window only: evaluate writes every (interval, window) it has decisions for."""
+    df = pd.read_csv(path)
+    return df[(df["interval"] == FINAL_PICK["interval"]) & (df["window"] == FINAL_PICK["window"])]
+
+
+POSITION_NAMES = {1.0: "LONG", -1.0: "SHORT", 0.0: "FLAT"}
+
+
 def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
-    """The final pick's committed test-window result, or None where its files are missing."""
+    """The final pick's committed test-window result, or None where its files are missing.
+
+    A file that is there but lacks a row this needs raises, so the Overview shows that section's error.
+    """
     metrics_file, tests_file, decisions_file = _final_files(results)
     if not (metrics_file.exists() and tests_file.exists() and decisions_file.exists()):
         return None
-    m = pd.read_csv(metrics_file).set_index("strategy")
-    tests = pd.read_csv(tests_file)
+    m = _final_rows(metrics_file).set_index("strategy")
+    missing = {FINAL_PICK["strategy"], f"{FINAL_PICK['strategy']} (1-candle delay)", "buy_and_hold"} - set(m.index)
+    if missing:
+        raise ValueError(f"{metrics_file.name} has no {FINAL_PICK['interval']} test rows for {sorted(missing)}")
     decisions = pd.read_csv(decisions_file, index_col="timestamp", parse_dates=["timestamp"])
     iv, me = FINAL_PICK["interval"], m.loc[FINAL_PICK["strategy"]]
-    late = m.loc[f"{FINAL_PICK['strategy']} (1-candle delay)"]
+    late, bh = m.loc[f"{FINAL_PICK['strategy']} (1-candle delay)"], m.loc["buy_and_hold"]
+    tests = _final_rows(tests_file)
     vs = tests[tests["strategy"] == FINAL_PICK["strategy"]].set_index("versus")
     curves = final_pick_curves(decisions, iv)
     return {
@@ -328,12 +343,19 @@ def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
             for key, label in FINAL_RIVALS.items()
             if key in m.index
         ],
-        "passed": bool(
-            me["sharpe"] > m.loc["buy_and_hold", "sharpe"] and late["sharpe"] > m.loc["buy_and_hold", "sharpe"]
-        ),
+        "passed": robust_business_criterion_met(me["sharpe"], late["sharpe"], bh["sharpe"]),
+        "significant": "buy_and_hold" in vs.index and bool(vs.loc["buy_and_hold", "p_value"] < SIGNIFICANT),
         "curves": {name: _thin(sim["equity"]) for name, sim in curves.items()},
-        "last_action": str(decisions["action"].replace("HOLD", pd.NA).ffill().iloc[-1]),
+        "last_action": POSITION_NAMES[float(action_to_positions(decisions["action"]).iloc[-1])],
     }
+
+
+def _final_pick_or_error() -> dict[str, Any] | None:
+    """The final pick, or its error: a broken final-pick file must not blank the multi-agent sections."""
+    try:
+        return final_pick()
+    except Exception as exc:  # noqa: BLE001 - shown in the final pick's own section
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def evaluation_summary(results: Path = RESULTS_DIR) -> dict[str, Any]:
@@ -348,5 +370,5 @@ def evaluation_summary(results: Path = RESULTS_DIR) -> dict[str, Any]:
         "forward": (forward := forward_rows(results)),
         "forward_note": forward_note(forward),
         "test_curves_4h": test_window_curves("4h", results),
-        "final_pick": final_pick(),
+        "final_pick": _final_pick_or_error(),
     }

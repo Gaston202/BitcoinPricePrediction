@@ -81,12 +81,16 @@ async function retryOverview() {
 function renderFinalPick(ev) {
   if (ev.error) throw serverError(ev.error);
   const f = ev.final_pick;
-  if (!f) throw serverError("no reports/results/llm_agent/ results for the final pick: run scripts/run_llm_agent.py evaluate");
+  if (!f) throw serverError("no reports/results/llm_agent/ results for the final pick: run make llm");
+  if (f.error) throw serverError(f.error);
   const bh = f.rivals.find((r) => r.key === "buy_and_hold");
+  if (!bh) throw serverError("the final pick's results have no buy-and-hold row");
   $("#finalInfo").innerHTML = info(`Model ${f.model} (local), prompt v1, one decision per ${CANDLE[f.interval]} candle: LONG, SHORT (a 1x perpetual, paying funding), FLAT or HOLD. 0.1% fee per side.`, "Final pick");
   $("#finalHeadline").innerHTML = `${mark(f.passed, f.passed ? "Passes" : "Fails")} the business criterion: Sharpe ${fmt.signed(f.sharpe)} vs ${fmt.signed(bh.sharpe)} for buy-and-hold`;
-  $("#finalLead").textContent = `Hourly decisions on data the agent was never tuned on (${fmt.range(f.from, f.to)}), with Inkling-2-Mini. `
-    + `It also holds with fills one candle late (Sharpe ${fmt.signed(f.late_sharpe)}), and it is the only result in the project with p < 0.05 (p = ${fmt.prob(bh.p_value)}). `
+  const late = f.late_sharpe > bh.sharpe ? "It also holds" : "It does not hold";
+  const significant = f.significant ? "significant" : "not significant";
+  $("#finalLead").textContent = `${CANDLE[f.interval]} decisions on data the agent was never tuned on (${fmt.range(f.from, f.to)}), with ${f.model}. `
+    + `${late} with fills one candle late (Sharpe ${fmt.signed(f.late_sharpe)}), and the gap over buy-and-hold is ${significant} (p = ${fmt.prob(bh.p_value)}). `
     + "Caveats: one prompt, one falling-market window, and the model recognises the era (docs/15 §3, §7).";
   $("#finalStats").innerHTML = [
     stat("Return", `${fmt.frac(f.return, 1)} <span class="small secondary">vs ${fmt.frac(bh.return, 1)}</span>`),

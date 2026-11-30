@@ -199,6 +199,8 @@ def news_event_study() -> plt.Figure:
     """Mean 5-day return after the most bearish / bullish news days, per scorer, with docs/12's bootstrap CIs."""
     daily_close = price_frames()["1D"]["close"]
     scores = {name: s for name in ("lexicon", "llm") if len(s := load_sentiment(name))}
+    if not scores:
+        raise FileNotFoundError("no news sentiment scores: run `make sentiment` first (docs/12)")
     fig, ax = plt.subplots(figsize=(8, 3.6))
     width = 0.8 / len(scores)
     for i, (name, s) in enumerate(scores.items()):

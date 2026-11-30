@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from dashboard.results import default_teams, evaluation_summary
+from dashboard.results import LLM_RESULTS_DIR, default_teams, evaluation_summary
 from src import config
 from src.agents.config import DEFAULT_CONFIG, INTERVAL_PRESETS
 from src.agents.news_sentiment import best_available
@@ -148,7 +148,7 @@ def _evaluation() -> dict[str, Any]:
     only this section, and the error is not cached: the next request reads again.
     """
     global _evaluation_cache
-    key = files_fingerprint((RESULTS_DIR,), (".csv", ".json", ".parquet"))
+    key = files_fingerprint((RESULTS_DIR, LLM_RESULTS_DIR), (".csv", ".json", ".parquet"))
     if _evaluation_cache and _evaluation_cache[0] == key:
         return _evaluation_cache[1]
     try:

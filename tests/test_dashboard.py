@@ -416,3 +416,52 @@ def test_with_sync_off_another_process_failed_sync_is_not_reported(monkeypatch):
     assert dash._own_failures_only(old).ok is True  # an old server's failure: not this server's error
     mine = update.SyncStatus(ok=False, error="Binance unreachable", last_attempt=after)
     assert dash._own_failures_only(mine).error == "Binance unreachable"  # its own "Sync now" failed
+
+
+def _final_pick_copy(tmp_path: Path) -> Path:
+    from dashboard import results
+
+    for path in results._final_files(results.LLM_RESULTS_DIR):
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    return tmp_path
+
+
+def test_the_final_pick_reads_only_its_own_interval_and_window(tmp_path):
+    # `evaluate` writes one row per strategy for every (interval, window) with decisions: a development run of the
+    # same model adds rows that must not be mistaken for the test result.
+    from dashboard import results
+
+    d = _final_pick_copy(tmp_path)
+    for name in ("metrics", "sharpe_tests"):
+        path = d / f"{name}_{results.FINAL_PICK['tag']}.csv"
+        df = pd.read_csv(path)
+        pd.concat([df, df.assign(window="development", sharpe=-9.0)]).to_csv(path, index=False)
+    assert results.final_pick(d)["sharpe"] == pytest.approx(results.final_pick()["sharpe"])
+
+
+def test_a_broken_final_pick_file_leaves_the_multi_agent_verdict_intact(tmp_path, monkeypatch):
+    from dashboard import results
+
+    d = _final_pick_copy(tmp_path)
+    path = d / f"metrics_{results.FINAL_PICK['tag']}.csv"
+    df = pd.read_csv(path)
+    df[df["strategy"] != "buy_and_hold"].to_csv(path, index=False)
+    monkeypatch.setattr(results, "LLM_RESULTS_DIR", d)
+    monkeypatch.setattr(results.final_pick, "__defaults__", (d,))
+    summary = results.evaluation_summary()
+    assert "buy_and_hold" in summary["final_pick"]["error"] and summary["verdict"]
+
+
+def test_a_new_final_pick_result_refreshes_the_cached_evaluation(tmp_path, monkeypatch):
+    # `make llm` rewrites reports/results/llm_agent/ while the server runs: the Overview must show the new numbers.
+    from dashboard import app as dash
+
+    calls = []
+    monkeypatch.setattr(dash, "evaluation_summary", lambda: calls.append(1) or {"verdict": []})
+    monkeypatch.setattr(dash, "LLM_RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(dash, "_evaluation_cache", None)
+    dash._evaluation()
+    dash._evaluation()
+    (tmp_path / "metrics_v1-x.csv").write_text("interval,window\n")
+    dash._evaluation()
+    assert len(calls) == 2
