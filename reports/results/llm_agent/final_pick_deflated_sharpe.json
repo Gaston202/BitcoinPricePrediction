@@ -1,0 +1,14 @@
+{
+ "sharpe_per_bar": 0.016277092963410636,
+ "n_trials": 10,
+ "luck_threshold_per_bar": 0.00777937331608358,
+ "psr": 0.9548771264775562,
+ "dsr": 0.8117689517131241,
+ "trials_in_spread": 6,
+ "dsr_spread_all_trials": 4.777725429861502e-16,
+ "trials_for_dsr_below_95pct": 2,
+ "stopped_early_hours": {
+  "baidu/ernie-5.5-flash-preview:free": 951,
+  "ollama/qwen3:8b": 2419
+ }
+}
