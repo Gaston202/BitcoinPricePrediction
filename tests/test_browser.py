@@ -6,6 +6,9 @@ rendering can still receive every API answer with a 200, so only a browser catch
 Runs where Playwright and its Chromium are installed (CI's browser job):
     pip install playwright && python -m playwright install chromium
     python -m pytest -m browser
+
+Locally a missing Chromium or snapshot skips these tests. CI sets BROWSER_TESTS_REQUIRED=1, which turns every such
+skip into a failure, so a green browser job always means the tests ran.
 """
 
 import os
@@ -20,7 +23,22 @@ import requests
 
 from src import config
 
-playwright_api = pytest.importorskip("playwright.sync_api")
+REQUIRED = os.environ.get("BROWSER_TESTS_REQUIRED") == "1"
+
+
+def _unavailable(reason: str):
+    """Skip locally; fail where the browser tests are required (CI)."""
+    if REQUIRED:
+        pytest.fail(f"browser tests required but cannot run: {reason}", pytrace=False)
+    pytest.skip(reason, allow_module_level=True)
+
+
+try:
+    import playwright.sync_api as playwright_api
+except ImportError:
+    _unavailable("Playwright is not installed")
+if not any(config.RAW_DIR.glob("*.parquet")):
+    _unavailable("no raw snapshot")
 
 ROOT = Path(__file__).resolve().parents[1]
 READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every candle size
@@ -28,7 +46,6 @@ READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every c
 pytestmark = [
     pytest.mark.browser,
     pytest.mark.timeout(READY_TIMEOUT + 60),  # the first test also waits for the server's first overview
-    pytest.mark.skipif(not any(config.RAW_DIR.glob("*.parquet")), reason="no raw snapshot"),
 ]
 
 
@@ -71,7 +88,7 @@ def browser():
         try:
             chromium = p.chromium.launch()
         except playwright_api.Error as exc:
-            pytest.skip(f"Chromium is not installed for Playwright: {exc.message.splitlines()[0]}")
+            _unavailable(f"Chromium is not installed for Playwright: {exc.message.splitlines()[0]}")
         yield chromium
         chromium.close()
 
