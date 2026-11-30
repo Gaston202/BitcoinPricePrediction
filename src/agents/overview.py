@@ -89,11 +89,15 @@ def _sharpe(equity: pd.Series, interval: str, initial_cash: float) -> float:
 
 
 def chosen_teams() -> dict[str, str]:
-    """interval -> the team chosen on the development period (empty when no selection was saved)."""
+    """interval -> the team chosen on the development period (empty when no selection was saved).
+
+    A team the current code no longer defines (a selection.json older than the team list) counts as not chosen.
+    """
     try:
-        return load_selection()["team"]
+        chosen = load_selection()["team"]
     except (OSError, ValueError, KeyError):
         return {}
+    return {iv: team for iv, team in chosen.items() if team in TEAMS}
 
 
 def selected_teams(intervals=OVERVIEW_INTERVALS) -> dict[str, str]:

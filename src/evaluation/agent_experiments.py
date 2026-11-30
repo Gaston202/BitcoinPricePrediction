@@ -132,11 +132,13 @@ def evaluate(
     metrics, tests, curves = [], [], []
     for iv, win in itertools.product(intervals, windows):
         where = {"interval": iv, "window": win, "sample": WINDOWS[win][2]}
-        sims = {f"agent:{team}": run_agent(_segment(data, iv, win, team), iv, team)[1] for team in teams}
         seg = _segment(data, iv, win, "core")
-        sims.update({base: sim for base in STRATEGIES if (sim := run_baseline(base, seg, iv)) is not None})
+        agents = ((f"agent:{team}", run_agent(_segment(data, iv, win, team), iv, team)[1]) for team in teams)
+        baselines = ((base, run_baseline(base, seg, iv)) for base in STRATEGIES)
         returns = {}
-        for name, sim in sims.items():
+        for name, sim in itertools.chain(agents, baselines):  # lazily: one simulation in memory at a time
+            if sim is None:  # a baseline that needs a column this candle size lacks
+                continue
             selected = name == f"agent:{chosen.get(iv)}"
             metrics.append({**where, "strategy": name, "selected": selected, **performance(sim, iv)})
             returns[name] = bar_returns(sim["equity"])

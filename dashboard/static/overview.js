@@ -50,18 +50,24 @@ async function loadOverview() {
   renderSection("the data freshness", "#freshList", () => renderFreshness(d));
 }
 
+/* An error the server reported (its text is meant for the reader), as opposed to a bug in this page. */
+function serverError(message) {
+  return Object.assign(new Error(message), { server: true });
+}
+
 /* Render one section; if it fails, log why and say so in that section with a retry, so every other section
    still renders and no box is left silently empty. */
 function renderSection(label, selector, render) {
   const target = $(selector);
-  const host = (target && target.closest(".card")) || target;
+  const host = target && (target.closest(".card") || target.parentElement);  // never inside a list or a grid
   if (host) host.querySelectorAll(":scope > .section-error").forEach((el) => el.remove());
   try {
     render();
   } catch (e) {
     console.error(`Overview: could not render ${label}.`, e);
-    if (host) host.insertAdjacentHTML("afterbegin",
-      `<p class="section-error" role="alert">Couldn't load ${esc(label)} — <button type="button" class="link" data-retry>retry</button></p>`);
+    const reason = e && e.server ? ` (${String(e.message).slice(0, 160)})` : "";
+    if (host) host.insertAdjacentHTML("afterbegin", `<p class="section-error" role="alert">Couldn't load ${esc(label)}${esc(reason)} — `
+      + `<button type="button" class="link" data-retry>retry</button></p>`);
   }
 }
 
@@ -104,7 +110,7 @@ function renderVerdict(ev) {
   const rows = ev.verdict || [];
   $("#criterionInfo").innerHTML = info(TIPS.criterion, "Business criterion");
   $("#headline").textContent = $("#headlineDetail").textContent = $("#verdicts").innerHTML = "";
-  if (ev.error) throw new Error(ev.error);  // the server could not read the results: shown as a section error
+  if (ev.error) throw serverError(ev.error);  // the server could not read the results: shown as a section error
   if (!rows.length) {
     $("#headline").textContent = "No evaluation results yet.";
     $("#headlineDetail").textContent = "Run python scripts/run_agent_evaluation.py all.";
@@ -234,7 +240,7 @@ function renderOverview(d) {
   const ev = d.evaluation || {};
   renderSection("the agent's current view", "#nowPosition", () => renderNow(d));
   renderSection("the verdict", "#verdicts", () => renderVerdict(ev));
-  renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw new Error(ev.error); renderCompare(ev); });
+  renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw serverError(ev.error); renderCompare(ev); });
   renderSection("the full results", "#fullTable", () => renderFullTable(ev));
   renderSection("the forward test", "#forwardTable", () => renderForward(ev));
   renderSection("the test-window wallets", "#testWallet", () => renderTestWallet(ev));

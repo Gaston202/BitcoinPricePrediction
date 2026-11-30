@@ -54,8 +54,14 @@ def code_fingerprint(roots: tuple[Path, ...] = (Path(__file__).parent, config.PR
     after a `git pull` or a branch switch an old server sends new pages to an API they no longer match. Comparing
     this with the startup value lets the page say "restart the server" instead of rendering half-empty.
     """
-    files = (f for root in roots for f in root.rglob("*") if f.suffix in (".py", ".js", ".css", ".html"))
-    return tuple(sorted((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files if f.is_file()))
+    out = []
+    for f in (f for root in roots for f in root.rglob("*") if f.suffix in (".py", ".js", ".css", ".html")):
+        try:
+            st = f.stat()
+        except OSError:  # removed while a pull or an editor's save swaps it: the next poll sees the new state
+            continue
+        out.append((str(f), st.st_mtime_ns, st.st_size))
+    return tuple(sorted(out))
 
 
 STARTUP_CODE = code_fingerprint()

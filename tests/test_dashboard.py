@@ -2,6 +2,7 @@
 
 import os
 import time
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -299,3 +300,24 @@ def test_the_code_fingerprint_changes_when_a_served_file_changes(tmp_path):
     assert code_fingerprint((tmp_path,)) != before
     (tmp_path / "notes.txt").write_text("not code")
     assert code_fingerprint((tmp_path,)) == code_fingerprint((tmp_path,))
+
+
+def test_a_selected_team_the_code_no_longer_defines_falls_back_to_the_rules(monkeypatch):
+    from dashboard import results
+    from src.agents import overview
+
+    monkeypatch.setattr(
+        overview, "load_selection", lambda: {"team": {"4h": "hybrid_lexicon", "1D": "team_since_removed"}}
+    )
+    teams = results.default_teams(["4h", "1D"])
+    assert teams["4h"]["team"] == "hybrid_lexicon" and teams["4h"]["selected"] is True
+    assert teams["1D"]["team"] == overview.FALLBACK_TEAM and teams["1D"]["selected"] is False
+    assert overview.selected_teams(("1D",)) == {"1D": overview.FALLBACK_TEAM}
+
+
+def test_the_code_fingerprint_skips_a_file_that_vanishes_mid_walk(tmp_path):
+    from dashboard.app import code_fingerprint
+
+    (tmp_path / "kept.py").write_text("x = 1")
+    (tmp_path / "gone.py").symlink_to(tmp_path / "no_such_file.py")  # listed by the walk, fails on stat
+    assert [Path(p).name for p, *_ in code_fingerprint((tmp_path,))] == ["kept.py"]

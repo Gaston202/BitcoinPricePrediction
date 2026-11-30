@@ -130,8 +130,9 @@ def test_a_section_that_cannot_render_says_so_and_the_rest_still_renders(page, s
 
     page.route("**/api/overview", without_headline)
     _open_overview(page, server)
-    assert "Couldn't load the verdict" in page.inner_text("#verdicts")
-    assert page.locator("#verdicts [data-retry]").count() == 1
+    verdict = page.locator("section:has(> #verdicts)")  # the message sits beside the cards' grid, not inside it
+    assert "Couldn't load the verdict" in verdict.inner_text()
+    assert verdict.locator("[data-retry]").count() == 1
     assert page.inner_text("#nowPrice").strip() and "Agent now" in page.inner_text("#nowAgent")
     assert _chart_values(page, "priceHistory") > 1000
     assert any("could not render the verdict" in e for e in page.errors)  # logged, never swallowed
@@ -146,3 +147,26 @@ def test_a_server_older_than_its_files_asks_for_a_restart(page, server):
     page.wait_for_selector("#restartBanner:not([hidden])")
     assert page.get_attribute("#dataDot", "class") == "dot err"
     assert page.inner_text("#dataText") == "Restart the server"
+
+
+def test_a_failed_sync_is_red_even_with_auto_sync_off(page, server):
+    def failed(route):
+        route.fulfill(json={**route.fetch().json(), "ok": False, "error": "Binance unreachable (test)"})
+
+    page.route("**/api/data/status", failed)
+    _open_overview(page, server)
+    page.wait_for_function("() => document.getElementById('dataDot').className === 'dot err'")
+    assert "Binance unreachable (test)" in page.text_content("#syncText")
+
+
+def test_a_server_side_results_error_is_shown_in_the_section(page, server):
+    def unreadable(route):
+        data = route.fetch().json()
+        data["evaluation"] = {"error": "OSError: metrics.csv unreadable"}
+        route.fulfill(json=data)
+
+    page.route("**/api/overview", unreadable)
+    _open_overview(page, server)
+    assert "metrics.csv unreadable" in page.inner_text("#overviewBody")
+    with page.expect_request("**/api/overview/refresh"):  # retry is wired up wherever the message appears
+        page.click("#overviewBody [data-retry] >> nth=0")

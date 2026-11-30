@@ -66,11 +66,11 @@ function pillState(st, stale) {
   if (st.code_changed) return { dot: "err", text: "Restart the server",
     sync: "The dashboard's files changed after this server started: restart python -m dashboard to load them." };
   if (st.syncing) return { dot: "busy", text: "Syncing with Binance…", sync: "Syncing…" };
+  const data = st.last_candle ? `Data up to ${fmt.dateTime(st.last_candle)}` : "Stored snapshot only";
+  if (!st.ok) return { dot: "err", text: data,  // also with auto-sync off: a "Sync now" that failed
+    sync: `Last sync failed ${fmt.ago(st.last_attempt)}: ${(st.error || "unknown error").slice(0, 140)}. Showing stored data; Replay still works.` };
   if (!st.auto_sync) return { dot: "off", text: "Snapshot data · live sync off",
     sync: `Live sync is off on this server: it shows ${upTo}. Replay works on all of it.` };
-  const data = st.last_candle ? `Data up to ${fmt.dateTime(st.last_candle)}` : "Stored snapshot only";
-  if (!st.ok) return { dot: "err", text: data,
-    sync: `Last sync failed ${fmt.ago(st.last_attempt)}: ${(st.error || "unknown error").slice(0, 140)}. Showing stored data; Replay still works.` };
   return { dot: stale ? "stale" : "ok", text: data,
     sync: st.last_sync ? `Synced with Binance ${fmt.ago(st.last_sync)} · every ${Math.round(st.every_seconds / 60)} min.`
       : "Not synced with Binance in this session." };
@@ -130,7 +130,7 @@ initDataPill();
 initFigures();
 initTrading();
 $("#overviewRetry").addEventListener("click", retryOverview);
-$("#overviewBody").addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) retryOverview(); });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) retryOverview(); });
 $$('input[name="compareView"]').forEach((el) => el.addEventListener("change", showCompareView));
 loadOverview();
 pollData();
