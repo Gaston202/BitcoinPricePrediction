@@ -155,7 +155,11 @@ print(graph.summary()["pnl_pct"], graph.last_state.plan.rationale)
 python -m pytest            # whole suite
 python -m pytest -q tests/test_agents.py tests/test_update.py tests/test_dashboard.py   # agents, data sync, dashboard
 python -m pytest -q tests/test_news.py tests/test_portfolio.py                          # news, LLM scorer, evaluation
+python -m playwright install chromium   # once, for the browser tests below
+python -m pytest -q -m browser          # the dashboard in headless Chromium: every tab renders, no console errors
 ```
+
+Without Chromium the browser tests are skipped, not failed. CI runs them in their own job.
 
 The tests never call Binance, Hacker News or OpenRouter (the network is faked), so they pass offline. GitHub runs
 them on every push (`.github/workflows/tests.yml`). On macOS/Linux, `make test` does the same.
@@ -363,7 +367,9 @@ is unaffected.
 | `python` is not recognized | Install Python with **Add to PATH**, or use `py -3` |
 | pip crashes with `ImportError ... pip._internal` | The `.venv` is damaged (often by OneDrive): delete it and redo steps 3-4 |
 | `No module named fastapi` / `lightgbm` / `pytest` | Activate `.venv`, then `python -m pip install -r requirements-dev.txt` |
-| Header says "Sync failed" | No internet / firewall / VPN blocks Binance; the agents keep working on stored data |
+| Header dot is red, "Last sync failed ..." | No internet / firewall / VPN blocks Binance; the agents keep working on stored data |
+| Header says "Snapshot data · live sync off" (grey dot) | Not an error: the server runs with `--no-sync` or `BTC_SYNC=0` (as on Render) |
+| Header says "Restart the server" / Overview sections empty | The code changed (`git pull`, branch switch, a new `.venv`) after `python -m dashboard` started: stop it with Ctrl+C and start it again |
 | Sentiment analyst always abstains | Its data comes from the sync - press **Sync now** with internet access |
 | `Address already in use` | Another program uses port 8000: `python -m dashboard --port 8080` |
 | A notebook can't find `src` | Start Jupyter from the project root, not inside `notebooks/` |

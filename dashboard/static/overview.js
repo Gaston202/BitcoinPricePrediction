@@ -30,22 +30,38 @@ function showOverviewError(msg) {
 }
 
 async function loadOverview() {
+  let d;
   try {
-    const d = await getJSON("/api/overview");
-    overviewFailures = 0;
-    if (d.status === "loading") return scheduleOverview(1500);
-    if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
-    overviewData = d;
-    $("#overviewLoading").hidden = true;
-    $("#overviewError").hidden = true;
-    $("#overviewBody").hidden = false;
-    renderOverview(d);
-    renderFigures(d.figures || []);
-    renderFreshness(d);
-  } catch (e) {
+    d = await getJSON("/api/overview");
+  } catch (e) {  // only a failed request lands here: a rendering bug must never pass for a network error
     overviewFailures += 1;
     if (overviewFailures >= 3) showOverviewError(`The dashboard server does not answer (${e.message}). Is python -m dashboard still running?`);
-    scheduleOverview(3000);
+    return scheduleOverview(3000);
+  }
+  overviewFailures = 0;
+  if (d.status === "loading") return scheduleOverview(1500);
+  if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
+  overviewData = d;
+  $("#overviewLoading").hidden = true;
+  $("#overviewError").hidden = true;
+  $("#overviewBody").hidden = false;
+  renderOverview(d);
+  renderSection("the report figures", "#gallery", () => renderFigures(d.figures || []));
+  renderSection("the data freshness", "#freshList", () => renderFreshness(d));
+}
+
+/* Render one section; if it fails, log why and say so in that section with a retry, so every other section
+   still renders and no box is left silently empty. */
+function renderSection(label, selector, render) {
+  const target = $(selector);
+  const host = (target && target.closest(".card")) || target;
+  if (host) host.querySelectorAll(":scope > .section-error").forEach((el) => el.remove());
+  try {
+    render();
+  } catch (e) {
+    console.error(`Overview: could not render ${label}.`, e);
+    if (host) host.insertAdjacentHTML("afterbegin",
+      `<p class="section-error" role="alert">Couldn't load ${esc(label)} — <button type="button" class="link" data-retry>retry</button></p>`);
   }
 }
 
@@ -87,10 +103,11 @@ function verdictCard(r) {
 function renderVerdict(ev) {
   const rows = ev.verdict || [];
   $("#criterionInfo").innerHTML = info(TIPS.criterion, "Business criterion");
+  $("#headline").textContent = $("#headlineDetail").textContent = $("#verdicts").innerHTML = "";
+  if (ev.error) throw new Error(ev.error);  // the server could not read the results: shown as a section error
   if (!rows.length) {
-    $("#headline").textContent = ev.error ? "The evaluation results could not be read." : "No evaluation results yet.";
-    $("#headlineDetail").textContent = ev.error || "Run python scripts/run_agent_evaluation.py all.";
-    $("#verdicts").innerHTML = "";
+    $("#headline").textContent = "No evaluation results yet.";
+    $("#headlineDetail").textContent = "Run python scripts/run_agent_evaluation.py all.";
     return;
   }
   $("#headline").textContent = ev.headline.title;
@@ -215,16 +232,16 @@ function renderFearGreed(d) {
 
 function renderOverview(d) {
   const ev = d.evaluation || {};
-  renderNow(d);
-  renderVerdict(ev);
-  renderCompare(ev);
-  renderFullTable(ev);
-  renderForward(ev);
-  renderTestWallet(ev);
-  renderReplays(d);
-  renderAnalystsNow(d);
-  renderPriceHistory(d);
-  renderFearGreed(d);
+  renderSection("the agent's current view", "#nowPosition", () => renderNow(d));
+  renderSection("the verdict", "#verdicts", () => renderVerdict(ev));
+  renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw new Error(ev.error); renderCompare(ev); });
+  renderSection("the full results", "#fullTable", () => renderFullTable(ev));
+  renderSection("the forward test", "#forwardTable", () => renderForward(ev));
+  renderSection("the test-window wallets", "#testWallet", () => renderTestWallet(ev));
+  renderSection("the recent replays", "#replayTable", () => renderReplays(d));
+  renderSection("the analysts' views", "#analystsNow", () => renderAnalystsNow(d));
+  renderSection("the price history", "#priceHistory", () => renderPriceHistory(d));
+  renderSection("the Fear & Greed index", "#fearGreed", () => renderFearGreed(d));
 }
 
 /* ------------------------------------------------------------------ analyst row (also used by the pipeline) */

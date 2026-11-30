@@ -214,6 +214,9 @@ main.wrap { padding-top: var(--s3); padding-bottom: var(--s6); }
 .dot.ok { background: var(--good-dot); }
 .dot.stale { background: var(--stale-dot); }
 .dot.err { background: var(--bad-dot); }
+.dot.off { background: var(--ink-muted); }
+.section-error { grid-column: 1 / -1; color: var(--bad); margin: 0 0 var(--s2); }
+button.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .dot.busy { background: var(--accent); animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: 0.3; } }
 .popover {

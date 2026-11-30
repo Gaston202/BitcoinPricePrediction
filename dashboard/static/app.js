@@ -60,18 +60,31 @@ function renderFreshness(d) {
   renderPill();
 }
 
+/* The pill's state, worst first. Red means something is broken; live sync being off is a setting, not an error. */
+function pillState(st, stale) {
+  const upTo = st.last_candle ? `data up to ${fmt.dateTime(st.last_candle)}` : "the stored snapshot";
+  if (st.code_changed) return { dot: "err", text: "Restart the server",
+    sync: "The dashboard's files changed after this server started: restart python -m dashboard to load them." };
+  if (st.syncing) return { dot: "busy", text: "Syncing with Binance…", sync: "Syncing…" };
+  if (!st.auto_sync) return { dot: "off", text: "Snapshot data · live sync off",
+    sync: `Live sync is off on this server: it shows ${upTo}. Replay works on all of it.` };
+  const data = st.last_candle ? `Data up to ${fmt.dateTime(st.last_candle)}` : "Stored snapshot only";
+  if (!st.ok) return { dot: "err", text: data,
+    sync: `Last sync failed ${fmt.ago(st.last_attempt)}: ${(st.error || "unknown error").slice(0, 140)}. Showing stored data; Replay still works.` };
+  return { dot: stale ? "stale" : "ok", text: data,
+    sync: st.last_sync ? `Synced with Binance ${fmt.ago(st.last_sync)} · every ${Math.round(st.every_seconds / 60)} min.`
+      : "Not synced with Binance in this session." };
+}
+
 function renderPill() {
   const st = dataStatus;
   if (!st) return;
   const items = (overviewData && overviewData.freshness) || [];
-  const stale = items.some((i) => i.state !== "ok");
-  $("#dataDot").className = "dot " + (st.syncing ? "busy" : !st.ok ? "err" : stale ? "stale" : "ok");
-  $("#dataText").textContent = st.syncing ? "Syncing with Binance…"
-    : st.last_candle ? `Data up to ${fmt.dateTime(st.last_candle)}` : "Stored snapshot only";
-  $("#syncText").textContent = st.syncing ? "Syncing…"
-    : !st.ok ? `Binance unreachable (${fmt.ago(st.last_attempt)}): showing stored data. Replay still works.`
-      : st.last_sync ? `Synced with Binance ${fmt.ago(st.last_sync)}${st.auto_sync ? ` · every ${Math.round(st.every_seconds / 60)} min` : ""}.`
-        : "Not synced with Binance in this session.";
+  const state = pillState(st, items.some((i) => i.state !== "ok"));
+  $("#dataDot").className = "dot " + state.dot;
+  $("#dataText").textContent = state.text;
+  $("#syncText").textContent = state.sync;
+  $("#restartBanner").hidden = !st.code_changed;
   $("#syncBtn").hidden = !st.sync_allowed;
   $("#syncBtn").disabled = !!st.syncing;
 }
@@ -117,6 +130,7 @@ initDataPill();
 initFigures();
 initTrading();
 $("#overviewRetry").addEventListener("click", retryOverview);
+$("#overviewBody").addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) retryOverview(); });
 $$('input[name="compareView"]').forEach((el) => el.addEventListener("change", showCompareView));
 loadOverview();
 pollData();

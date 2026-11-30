@@ -47,6 +47,20 @@ SYNC_ENABLED = os.getenv("BTC_SYNC", "1") != "0"
 SYNC_ALLOWED = os.getenv("BTC_ALLOW_SYNC", "1") != "0"
 
 
+def code_fingerprint(roots: tuple[Path, ...] = (Path(__file__).parent, config.PROJECT_ROOT / "src")) -> tuple:
+    """(path, modified time, size) of every source and page file the server serves or runs.
+
+    The server keeps the Python it imported at startup but serves dashboard/static from disk on every request, so
+    after a `git pull` or a branch switch an old server sends new pages to an API they no longer match. Comparing
+    this with the startup value lets the page say "restart the server" instead of rendering half-empty.
+    """
+    files = (f for root in roots for f in root.rglob("*") if f.suffix in (".py", ".js", ".css", ".html"))
+    return tuple(sorted((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files if f.is_file()))
+
+
+STARTUP_CODE = code_fingerprint()
+
+
 def _clean(obj: Any) -> Any:
     """JSON can't carry NaN/inf; send null instead."""
     if isinstance(obj, float):
@@ -234,6 +248,8 @@ def data_status() -> JSONResponse:
             "auto_sync": SYNC_ENABLED,
             "sync_allowed": SYNC_ALLOWED,
             "every_seconds": SYNC_EVERY,
+            # True when the code on disk is not the code this process runs: the page asks for a restart.
+            "code_changed": code_fingerprint() != STARTUP_CODE,
         }
     )
 

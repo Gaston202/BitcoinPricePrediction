@@ -1,0 +1,148 @@
+"""The dashboard in a real browser (headless Chromium): every tab renders, with no console errors.
+
+The API tests check the data; these check that the page turns it into content. A page that throws while
+rendering can still receive every API answer with a 200, so only a browser catches it.
+
+Runs where Playwright and its Chromium are installed (CI's browser job):
+    pip install playwright && python -m playwright install chromium
+    python -m pytest -m browser
+"""
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+import requests
+
+from src import config
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(not any(config.RAW_DIR.glob("*.parquet")), reason="no raw snapshot"),
+]
+
+ROOT = Path(__file__).resolve().parents[1]
+READY_TIMEOUT = 240  # seconds: the first overview replays the agents on every candle size
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def server():
+    """The app as Render runs it: uvicorn, live sync off, no "Sync now"."""
+    port = _free_port()
+    env = {**os.environ, "BTC_SYNC": "0", "BTC_ALLOW_SYNC": "0"}
+    cmd = [sys.executable, "-m", "uvicorn", "dashboard.app:app", "--host", "127.0.0.1", "--port", str(port)]
+    proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    base = f"http://127.0.0.1:{port}"
+    deadline = time.time() + READY_TIMEOUT
+    try:
+        while time.time() < deadline:
+            try:
+                if requests.get(f"{base}/api/overview", timeout=5).json().get("status") == "ready":
+                    break
+            except requests.RequestException:
+                pass
+            if proc.poll() is not None:
+                pytest.fail(f"server exited: {proc.stderr.read().decode()[-2000:]}")
+            time.sleep(1)
+        else:
+            pytest.fail("the overview never became ready")
+        yield base
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_api.sync_playwright() as p:
+        try:
+            chromium = p.chromium.launch()
+        except playwright_api.Error as exc:
+            pytest.skip(f"Chromium is not installed for Playwright: {exc.message.splitlines()[0]}")
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture
+def page(browser):
+    page = browser.new_page(viewport={"width": 1400, "height": 1000})
+    page.errors = []
+    page.on("console", lambda m: m.type == "error" and page.errors.append(m.text))
+    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    yield page
+    page.close()
+
+
+def _open_overview(page, base: str) -> None:
+    page.goto(f"{base}/", wait_until="networkidle")
+    page.wait_for_selector("#overviewBody:not([hidden])", timeout=60_000)
+
+
+def _chart_values(page, canvas_id: str) -> int:
+    """How many non-empty values the Chart.js chart on this canvas draws (0 when there is no chart)."""
+    return page.evaluate(
+        """(id) => { const c = Chart.getChart(document.getElementById(id));
+             const values = c ? c.data.datasets.flatMap((d) => d.data) : [];
+             return values.filter((v) => v !== null && v !== undefined).length; }""",
+        canvas_id,
+    )
+
+
+def test_every_tab_renders_with_no_console_errors(page, server):
+    _open_overview(page, server)
+    assert page.locator("#verdicts > article").count() == 3
+    assert page.inner_text("#headline").strip()
+    assert _chart_values(page, "sharpeBars") == 9 and _chart_values(page, "drawdownBars") == 9  # 3 sizes x 3 series
+    assert "Agent now" in page.inner_text("#nowAgent")
+    assert page.locator(".section-error").count() == 0
+    page.wait_for_function("() => document.getElementById('dataText').textContent.includes('live sync off')")
+    assert page.get_attribute("#dataDot", "class") == "dot off"  # sync off is a setting, not a red error
+
+    page.click("#tabbtn-trading")
+    # The analyst chips are styled labels over hidden checkboxes: the selected team's ones come ticked.
+    page.wait_for_selector('#tab-trading.active input[type="checkbox"]:checked', state="attached")
+
+    page.click("#tabbtn-figures")
+    page.wait_for_selector("#tab-figures.active #gallery img")
+    assert page.locator("#gallery img").count() > 10
+    assert page.errors == []
+
+
+def test_a_section_that_cannot_render_says_so_and_the_rest_still_renders(page, server):
+    # An overview without the verdict's headline (e.g. an older server): the verdict says it failed, with a retry;
+    # the price, the agent's view and the figures still render.
+    def without_headline(route):
+        data = route.fetch().json()
+        del data["evaluation"]["headline"]
+        route.fulfill(json=data)
+
+    page.route("**/api/overview", without_headline)
+    _open_overview(page, server)
+    assert "Couldn't load the verdict" in page.inner_text("#verdicts")
+    assert page.locator("#verdicts [data-retry]").count() == 1
+    assert page.inner_text("#nowPrice").strip() and "Agent now" in page.inner_text("#nowAgent")
+    assert _chart_values(page, "priceHistory") > 1000
+    assert any("could not render the verdict" in e for e in page.errors)  # logged, never swallowed
+
+
+def test_a_server_older_than_its_files_asks_for_a_restart(page, server):
+    def code_changed(route):
+        route.fulfill(json={**route.fetch().json(), "code_changed": True})
+
+    page.route("**/api/data/status", code_changed)
+    _open_overview(page, server)
+    page.wait_for_selector("#restartBanner:not([hidden])")
+    assert page.get_attribute("#dataDot", "class") == "dot err"
+    assert page.inner_text("#dataText") == "Restart the server"

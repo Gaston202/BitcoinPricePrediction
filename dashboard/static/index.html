@@ -52,6 +52,10 @@
 </header>
 
 <main class="wrap">
+  <div id="restartBanner" class="card error-box" role="alert" hidden>
+    <p>This page is newer than the server that sent it: the dashboard's files changed after the server started, so some
+      sections may be missing. Stop <code>python -m dashboard</code> (Ctrl+C) and start it again.</p>
+  </div>
   <!-- ============================== OVERVIEW ============================== -->
   <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview">
     <div id="overviewLoading" class="loading" role="status">Loading the latest data and replaying the agents…</div>

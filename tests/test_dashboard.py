@@ -250,3 +250,52 @@ def test_a_session_stopped_while_waiting_to_prepare_loads_nothing(monkeypatch):
         waiting.stop()
     waiting.join(timeout=10)
     assert prepared == [] and waiting.snapshot()["status"] == "stopped"
+
+
+CHART_FIELDS = ("agent_sharpe", "bh_sharpe", "sma_sharpe", "agent_max_dd", "bh_max_dd", "sma_max_dd")
+
+
+def test_overview_has_the_verdict_and_chart_data_for_a_fresh_visitor():
+    # What the Overview's verdict cards and its Sharpe / worst-loss charts read, asked for by a page that has
+    # never started a session and sends no visitor id (a new jury member's first load).
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+
+    with TestClient(app) as client:
+        deadline = time.time() + 150
+        while (ov := client.get("/api/overview").json())["status"] == "loading" and time.time() < deadline:
+            time.sleep(0.5)
+        assert ov["status"] == "ready", ov
+        ev = ov["evaluation"]
+        assert "error" not in ev, ev.get("error")
+        assert [row["interval"] for row in ev["verdict"]] == ["1h", "4h", "1D"]
+        for row in ev["verdict"]:
+            assert row["headline"] and row["team_label"]
+            assert all(row[field] is not None for field in CHART_FIELDS), row
+        assert ev["headline"]["title"]
+        assert all(len(ev["test_curves_4h"][key]) > 10 for key in ("agent", "bh", "sma"))
+        assert ov["now"]["rating"] and ov["now"]["why"]
+
+
+def test_data_status_says_sync_is_off_and_the_code_is_current():
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+
+    with TestClient(app) as client:
+        st = client.get("/api/data/status").json()
+    assert st["auto_sync"] is False  # the page shows "live sync off", not an error
+    assert st["code_changed"] is False
+
+
+def test_the_code_fingerprint_changes_when_a_served_file_changes(tmp_path):
+    from dashboard.app import code_fingerprint
+
+    page = tmp_path / "overview.js"
+    page.write_text("old")
+    before = code_fingerprint((tmp_path,))
+    page.write_text("new page")
+    assert code_fingerprint((tmp_path,)) != before
+    (tmp_path / "notes.txt").write_text("not code")
+    assert code_fingerprint((tmp_path,)) == code_fingerprint((tmp_path,))
