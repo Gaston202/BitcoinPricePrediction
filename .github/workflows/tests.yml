@@ -30,7 +30,7 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install dependencies (the app's plus the research and test tools)
         run: python -m pip install -r requirements-dev.txt
-      - name: Run the test suite (offline: every external API is faked)
+      - name: "Run the test suite (offline: every external API is faked)"
         run: python -m pytest -q -m "not browser"
 
   browser:
