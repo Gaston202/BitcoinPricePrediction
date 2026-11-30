@@ -465,3 +465,14 @@ def test_a_new_final_pick_result_refreshes_the_cached_evaluation(tmp_path, monke
     (tmp_path / "metrics_v1-x.csv").write_text("interval,window\n")
     dash._evaluation()
     assert len(calls) == 2
+
+
+def test_the_page_and_its_scripts_are_revalidated_on_every_load():
+    # A cached old overview.js under a new index.html left the final-pick section silently empty.
+    from fastapi.testclient import TestClient
+
+    from dashboard.app import app
+
+    client = TestClient(app)
+    for path in ("/", "/static/overview.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path

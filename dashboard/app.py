@@ -250,6 +250,19 @@ app = FastAPI(title="BTC Multi-Agent Trader", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def revalidate_page_files(request, call_next):
+    """The page and its scripts are rechecked on every load (a 304 when unchanged).
+
+    Without this, a browser may keep yesterday's scripts under today's page: a section the old script doesn't know
+    then stays silently empty.
+    """
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
