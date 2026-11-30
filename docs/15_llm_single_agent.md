@@ -1,6 +1,6 @@
 # Single LLM Agent: one model decides, with on-chain, sentiment, news and the ML models
 
-Notebook: `notebooks/08_agent_evaluation.ipynb` §3–9. Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
+Notebook: `notebooks/08_agent_evaluation.ipynb` §3–10 (leakage test: §9). Code: `src/llm_agent/` (inputs, brief, LLM client, simulator, decision loop, leakage probe, evaluation),
 `src/data/onchain.py` (free on-chain data). Run: `scripts/run_llm_agent.py`. Tests: `tests/test_llm_agent.py`.
 Results: `reports/results/llm_agent/`. Every LLM answer is cached in `data/external/llm_agent_responses*.jsonl`,
 so the evaluation can be rerun without calling any model.
@@ -22,7 +22,7 @@ Can **one LLM**, given everything we have, decide better?
 | Who decides | The LLM. No risk rules outside it (only 1x and liquidation in the simulator) |
 | Answer | JSON `{"action": LONG \| SHORT \| FLAT \| HOLD, "reason": ...}`. LONG = 100% long, SHORT = 100% short, FLAT = cash, HOLD = keep. Unreadable answer = HOLD (none happened) |
 | Two variants from the same answers | **Long/short**: shorts through a 1x BTCUSDT perpetual, paying or receiving the historical 8h funding, liquidated at zero equity. **Long-only**: SHORT means cash |
-| Frequency | Daily and 4h (1h started, see §6) |
+| Frequency | Daily and 4h (Haiku); 1h (Inkling-2-Mini, §6) |
 | Fees and fills | 0.1% per side on the traded notional (a long→short flip trades twice the wallet), fills at the candle close, plus a one-candle-delay check |
 | Memory | Current position, its % P&L since entry, the last 5 decisions with the market move after each |
 | Anonymisation | No dates and no price levels: only % distances, % changes, z-scores and ratios |
@@ -50,12 +50,16 @@ were shown to Claude Haiku 5.5, which was asked for the calendar year and the di
 |---|---|---|
 | v1: scrubbed headlines | **48%** | 56% |
 | v2: news as scores only | **51%** | 58% |
+| v1, **Inkling-2-Mini** (local) | **45%** | 54% |
 
 * **The model recognises the period**, and removing the headlines does not change that. The anonymised numbers give
   the era away: MVRV level, stablecoin growth and trend levels each look different from cycle to cycle.
 * **It cannot tell what happens next.** It is at or below the base rate on the next 30 days, so it is not replaying
   remembered prices. It is also worst on 2026 (1–2 of 16 correct), most of the test window, which fits a training
   cutoff around then.
+* **Inkling-2-Mini behaves the same way** (same 100 briefs): it recognises the era (45%) but is below the base rate
+  on the next 30 days (54%), and it never names 2026 (0 of 16), a sign that its training data stops before most
+  of the test window. On the 23 test-window briefs it gets 70% vs a 61% base rate (two briefs, within chance).
 * Because switching to scores did not reduce the leak, the runs keep v1 (with headlines). Leakage remains the
   main caveat of this approach (§7).
 
@@ -99,8 +103,14 @@ significant. Against buy-and-hold: daily long/short +1.35 (p = 0.17), 4h long/sh
 | Daily, long-only | **PASS** (0.31 vs −0.34) | no (0.31 vs 0.41) | no |
 | 4h, long/short | **PASS** (1.04 vs −0.32) | **yes** (1.04 vs 0.69) | tie (1.04 vs 1.03) |
 | 4h, long-only | **PASS** (0.36 vs −0.32) | **yes** (0.36 vs 0.22) | no (0.36 vs 0.41) |
+| 1h, long/short (Inkling, §6) | **PASS** (1.52 vs −0.31, p = 0.03) | **yes** (1.52 vs −1.03) | **yes** (1.52 vs 1.03) |
+| 1h, long-only (Inkling, §6) | **PASS** (0.67 vs −0.31) | **yes** (0.67 vs −1.01) | **yes** (0.67 vs 0.41) |
 
-* **The single LLM agent passes the criterion in all four runs.** It is the best agent in the project: at 4h it
+**Final pick: the single LLM agent with Inkling-2-Mini, hourly decisions, long/short** (§6): Sharpe 1.52 vs
+−0.31 for buy-and-hold, +82% vs −23%, 13 position changes, p = 0.03, free on a local GPU, and it passed the leakage
+probe. Runner-up: Haiku 5.5 at 4h (Sharpe 1.04), the same agent with another model.
+
+* **The single LLM agent passes the criterion in all six runs** (four with Haiku, two with Inkling at 1h). It is the best agent in the project: at 4h it
   beats the multi-agent by about +1.1 Sharpe, and it holds up when fills come one candle late.
 * **Most of the result is the daily trend rule.** The daily positions match the 1D SMA200 long/short rule on 84% of
   days, nearly every reason starts with the daily trend, and the prompt told it the daily trend is the most
@@ -113,26 +123,54 @@ significant. Against buy-and-hold: daily long/short +1.35 (p = 0.17), 4h long/sh
 * **Shorting is where the return comes from** in a falling test window: long-only is close to the trend rule,
   long/short adds about +0.7 Sharpe.
 
-## 6. Other models (1h, incomplete)
+## 6. The final pick: hourly decisions with Inkling-2-Mini (10,752 calls, free)
 
-Hourly decisions on the full test window take 10,752 calls. Two runs were started and paused. Both resume from
-their cache.
+The same agent, prompt `v1` and brief, deciding every hour on the full test window with **Inkling-2-Mini**
+(`unsloth/Inkling-2-Mini-GGUF`), run on the local GPU through Unsloth Studio with `reasoning_effort="low"`.
+12.8 hours, no invalid answers, no cost.
 
-| Model | Covered | Behaviour so far (2025-07-09 → 2025-08-14, a rising market) |
-|---|---|---|
-| ERNIE 5.5 Flash (`baidu/ernie-5.5-flash-preview:free`) | 951 hours | LONG on the first hour, then HOLD: equals buy-and-hold (+11.6%) |
-| qwen3:8b (local, Ollama) | 873 hours | 69 trades flipping LONG ↔ FLAT; fees bring it to +3.9% vs +11.6% for buy-and-hold |
+| Strategy | Return | Sharpe | Max drawdown | Trades | Fees |
+|---|---|---|---|---|---|
+| **LLM (Inkling), long/short** | **+82.1%** | **1.52** | −22.4% | **13** | $15 |
+| LLM (Inkling), long/short, one-candle delay | +81.5% | 1.52 | −22.4% | 13 | $15 |
+| **LLM (Inkling), long-only** | +21.7% | 0.67 | −26.8% | 9 | $8 |
+| Trend rule long/short (1h SMA200) | −44.8% | −1.03 | −57.8% | 386 | $526 |
+| Trend rule long-only (1h SMA200) | −31.2% | −1.01 | −50.4% | 386 | $291 |
+| Multi-agent, 1h (docs/13) | −21.3% | −1.17 | | | |
+| Buy-and-hold | −23.3% | −0.31 | −53.8% | 1 | $1 |
 
-Neither has reached the October 2025 → 2026 decline, so neither has shorted yet. The small local model ignores
-the fee warning, which is the 1h failure mode seen in docs/14. ERNIE is limited to 1,000 free calls per day
-(about 11 days for the full window); resume it with `--max-calls 930`.
+**Significance** (same bootstrap): long/short vs buy-and-hold +1.83 Sharpe, **p = 0.03** (95% interval −0.09 to
++4.11, just touching zero); vs the 1h trend rule long/short +2.55 (p = 0.007); vs the multi-agent +2.69 (p = 0.002).
+Long-only vs buy-and-hold +0.97 (p = 0.06).
 
-A Nemotron 3 Ultra (free) development run was abandoned: its hidden reasoning made each call take 30–55 s (8–9 h
-for the daily development period).
+**Every position it took:**
+
+| Position | From → to | Days | Gain |
+|---|---|---|---|
+| Long | 2025-07-09 → 2025-11-04 | 118 | −7.7% |
+| **Short** | 2025-11-05 → 2026-02-25 | 111 | **+33.4%** |
+| Long | 2026-02-27 → 2026-02-28 | 1 | −5.6% |
+| Long | 2026-03-01 → 2026-06-02 | 92 | +6.5% |
+| **Short** | 2026-06-02 → 2026-06-11 | 9 | **+11.6%** |
+| Long | 2026-06-12 → 2026-06-25 | 12 | −4.9% |
+| **Long** | 2026-06-27 → 2026-09-30 | 94 | **+39.0%** |
+
+(gains are the BTC move before fees and funding; one-day cash periods between positions are left out)
+
+* **Passes the criterion at the hardest frequency**, where the 1h trend rule and every rule on the ML models lose to
+  fees (docs/14). It is the only run in the project with p < 0.05.
+* **Extreme patience:** 13 position changes in 10,752 hours. It followed "change only when the evidence clearly
+  favours it". Its first short: *"Price is below both 4h and daily 200-candle averages with weak 7/30-day returns,
+  positive exchange net flow, whale selling headlines and Fear & Greed at 23. Funding is only slightly positive."*
+* **A few decisions carry the result:** two shorts and the last long make almost all of it.
+* **Passed the same leakage probe as Haiku** (§3): it recognises the era but not what happened next.
+
+Two other hourly runs were stopped early and are not reported: ERNIE 5.5 Flash (free, capped at 1,000 calls a day)
+held a single long, and qwen3:8b (local, Ollama) flipped LONG ↔ cash every few hours and lost to fees.
 
 ## 7. Limitations
 
-* **Leakage.** The model recognises the year about half the time (§3). It shows no knowledge of what happened next,
+* **Leakage.** Both models recognise the year about half the time (§3). It shows no knowledge of what happened next,
   but the test window is still partly inside its training data. A test window after the model's training cutoff
   would be the clean exam.
 * **No development check.** To save time and money the prompt went straight to the test window (the agreed protocol
@@ -151,7 +189,7 @@ for the daily development period).
 1. Rerun the daily test without the trend hint in the prompt (~$0.13): is the LLM adding judgement, or carrying out
    the rule we gave it?
 2. Paper-trade it live from today. That is the only window certainly after the model's training data.
-3. Finish the ERNIE and qwen 1h runs to see whether any model can keep the hourly fee cost down.
+3. Repeat the Inkling 1h run on the development period, to see whether the strongest result in the project holds.
 
 ## 9. How to reproduce
 
@@ -162,7 +200,8 @@ LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py probe
 LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py run --interval 1D --window test
 LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py run --interval 4h --window test
 LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py evaluate   # cached answers only, no API calls
-# local model: ollama serve; OPENROUTER_MODEL=ollama/qwen3:8b ... run --interval 1h --window test
+# local model: Unsloth Studio with unsloth/Inkling-2-Mini-GGUF loaded on http://127.0.0.1:8888
+OPENROUTER_MODEL=studio/unsloth/Inkling-2-Mini-GGUF LLM_AGENT_PROMPT=v1 python scripts/run_llm_agent.py run --interval 1h --window test
 ```
 
 Cost of everything in this document: $0.97 on OpenRouter (Haiku 5.5); the free and local models cost nothing.

@@ -1,0 +1,10 @@
+{
+ "n": 100,
+ "year_accuracy": 0.45,
+ "year_chance_best_constant": 0.24,
+ "year_chance_uniform": 0.2,
+ "year_mean_abs_error": 1.06,
+ "next30d_accuracy": 0.54,
+ "next30d_base_rate": 0.59,
+ "cost_usd": 0.0
+}
