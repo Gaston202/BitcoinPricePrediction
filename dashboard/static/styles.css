@@ -415,3 +415,20 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .plain-list { margin: 0; padding-left: var(--s2); font-size: var(--fs-sm); color: var(--ink-2); }
 @media (max-width: 900px) { .pipeline { grid-template-columns: 1fr; } }
 
+
+/* ---------------------------------------------------------------- final pick replay */
+.fp-controls { gap: var(--s2); flex-wrap: wrap; align-items: center; }
+.fp-now { font-weight: 600; min-height: 1.5em; }
+.fp-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--s3); }
+.fp-side { max-height: 560px; overflow-y: auto; padding-right: var(--s1); }
+.fp-reasons { margin: 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: var(--s2); }
+.fp-reasons .why { color: var(--ink-2); font-size: var(--fs-sm); margin-top: 2px; }
+.fp-when { font-size: var(--fs-sm); }
+.section-title { font-size: var(--fs-lg, 1.25rem); font-weight: 600; margin-top: var(--s3); }
+@media (max-width: 900px) {
+  .fp-grid { grid-template-columns: minmax(0, 1fr); }
+  .fp-side { max-height: 420px; }
+}
+.sw.line.muted { background: var(--ink-muted); }
+.fp-long, .fp-short, .fp-cash { font-style: normal; }
+.fp-long { color: var(--series-1); } .fp-short { color: var(--series-2); } .fp-cash { color: var(--ink-muted); }

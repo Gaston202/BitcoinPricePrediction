@@ -24,6 +24,7 @@ function initTabs() {
 function redrawCharts() {
   applyChartDefaults();
   if (overviewData) renderOverview(overviewData);
+  redrawReplay();
   rebuildTradingCharts(true);
 }
 
@@ -78,6 +79,15 @@ function pillState(st, stale) {
       : "Not synced with Binance in this session." };
 }
 
+/* The pill's colour in one plain sentence, e.g. why it is amber when only one input is behind. */
+function pillTooltip(state, items) {
+  const behind = items.filter((i) => i.state !== "ok");
+  if (state.dot !== "stale" || !behind.length) return state.sync;
+  const pricesOk = items.some((i) => i.name === "Prices" && i.state === "ok");
+  return `Amber: ${behind.map((i) => `${i.name} is behind (${i.note.replace(/\.$/, "")})`).join("; ")}.`
+    + (pricesOk ? " Prices are up to date, and the final pick's results are fixed files, so neither is affected." : "");
+}
+
 function renderPill() {
   const st = dataStatus;
   if (!st) return;
@@ -86,6 +96,7 @@ function renderPill() {
   $("#dataDot").className = "dot " + state.dot;
   $("#dataText").textContent = state.text;
   $("#syncText").textContent = state.sync;
+  $("#dataPill").title = pillTooltip(state, items);
   $("#restartBanner").hidden = !st.code_changed;
   $("#syncBtn").hidden = !st.sync_allowed;
   $("#syncBtn").disabled = !!st.syncing;
@@ -131,6 +142,8 @@ initToggles();
 initDataPill();
 initTrading();
 $("#overviewRetry").addEventListener("click", retryOverview);
+$("#multiRetry").addEventListener("click", retryOverview);
+initFinalPickControls();
 document.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) retryOverview(); });
 $$('input[name="compareView"]').forEach((el) => el.addEventListener("change", showCompareView));
 loadOverview();

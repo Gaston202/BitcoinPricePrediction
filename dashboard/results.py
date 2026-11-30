@@ -314,7 +314,7 @@ def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
     missing = {FINAL_PICK["strategy"], f"{FINAL_PICK['strategy']} (1-candle delay)", "buy_and_hold"} - set(m.index)
     if missing:
         raise ValueError(f"{metrics_file.name} has no {FINAL_PICK['interval']} test rows for {sorted(missing)}")
-    decisions = pd.read_csv(decisions_file, index_col="timestamp", parse_dates=["timestamp"])
+    decisions = _decisions(results)
     iv, me = FINAL_PICK["interval"], m.loc[FINAL_PICK["strategy"]]
     late, bh = m.loc[f"{FINAL_PICK['strategy']} (1-candle delay)"], m.loc["buy_and_hold"]
     tests = _final_rows(tests_file)
@@ -347,6 +347,50 @@ def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
         "significant": "buy_and_hold" in vs.index and bool(vs.loc["buy_and_hold", "p_value"] < SIGNIFICANT),
         "curves": {name: _thin(sim["equity"]) for name, sim in curves.items()},
         "last_action": POSITION_NAMES[float(action_to_positions(decisions["action"]).iloc[-1])],
+        "position_changes": len(position_changes(decisions)),
+    }
+
+
+def _decisions(results: Path) -> pd.DataFrame | None:
+    path = _final_files(results)[2]
+    return pd.read_csv(path, index_col="timestamp", parse_dates=["timestamp"]) if path.exists() else None
+
+
+def position_changes(decisions: pd.DataFrame) -> list[dict[str, Any]]:
+    """Every candle where the final pick's position changed, with the model's written reason for it."""
+    pos = action_to_positions(decisions["action"])
+    before = pos.shift(fill_value=0.0)
+    rows = decisions.assign(pos=pos, before=before).loc[pos != before]
+    return [
+        {
+            "i": int(decisions.index.get_loc(t)),
+            "t": t.isoformat(),
+            "from": POSITION_NAMES[float(r["before"])],
+            "to": POSITION_NAMES[float(r["pos"])],
+            "close": round(float(r["close"]), 2),
+            "reason": str(r["reason"]),
+        }
+        for t, r in rows.iterrows()
+    ]
+
+
+def final_pick_replay(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
+    """The final pick's test window candle by candle, for the Overview's replay: no model runs, only cached decisions.
+
+    Hourly arrays (epoch seconds, close, both wallets) plus the position changes; the same simulator as
+    `run_llm_agent.py evaluate`, so the last wallet value is the one in metrics.csv.
+    """
+    decisions = _decisions(results)
+    if decisions is None:
+        return None
+    curves = final_pick_curves(decisions, FINAL_PICK["interval"])
+    return {
+        "interval": FINAL_PICK["interval"],
+        "t": [int(t.timestamp()) for t in decisions.index],
+        "close": decisions["close"].round(2).tolist(),
+        "agent": curves["agent"]["equity"].round(2).tolist(),
+        "bh": curves["bh"]["equity"].round(2).tolist(),
+        "changes": position_changes(decisions),
     }
 
 

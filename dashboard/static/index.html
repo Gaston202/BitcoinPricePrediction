@@ -12,6 +12,7 @@
   <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js" defer></script>
   <script src="/static/charts.js" defer></script>
   <script src="/static/overview.js" defer></script>
+  <script src="/static/finalpick.js" defer></script>
   <script src="/static/trading.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -56,7 +57,7 @@
   </div>
   <!-- ============================== OVERVIEW ============================== -->
   <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview">
-    <div id="overviewLoading" class="loading" role="status">Loading the latest data and replaying the agents…</div>
+    <div id="overviewLoading" class="loading" role="status">Loading the final pick…</div>
     <div id="overviewError" class="card error-box" role="alert" hidden>
       <p id="overviewErrorText"></p>
       <button type="button" id="overviewRetry" class="btn primary">Try again</button>
@@ -71,17 +72,74 @@
           <p class="lead" id="finalLead"></p>
         </div>
         <div class="stats inline" id="finalStats"></div>
-        <div class="card-head">
-          <h3>Wallet on the unseen test window <span class="small secondary" id="finalSub"></span></h3>
-          <div class="legend"><span><i class="sw line s1"></i>LLM agent, long/short</span><span><i class="sw line s2"></i>Buy-and-hold</span></div>
-        </div>
-        <div class="chart"><canvas id="finalWallet" role="img" aria-label="Wallet of the LLM agent and of buy-and-hold on the test window"></canvas></div>
-        <div class="table-wrap"><table class="table" id="finalTable"></table></div>
-        <p class="foot">From the cached decisions in <code>reports/results/llm_agent/</code>: no model runs here. Inkling-2-Mini
-          runs on a local GPU, so the live and replay views below use the multi-agent trader, which runs anywhere. Details: docs/15.</p>
       </section>
 
-      <!-- 1. What is the agent doing right now? -->
+      <!-- The final pick, candle by candle: its cached decisions replayed (no model runs) -->
+      <section class="card stack" aria-labelledby="fpTitle">
+        <div class="card-head">
+          <div>
+            <h2 id="fpTitle">Replay: every hour of the test window</h2>
+            <p class="sub" id="fpSub">The agent's cached decisions, replayed in the browser: no model runs.</p>
+          </div>
+          <div class="row fp-controls">
+            <button type="button" class="btn primary" id="fpPlay">▶ Replay from the start</button>
+            <label class="small secondary" for="fpSpeed">Speed</label>
+            <select id="fpSpeed">
+              <option value="24">1 day / second</option>
+              <option value="168">1 week / second</option>
+              <option value="336" selected>2 weeks / second</option>
+              <option value="720">1 month / second</option>
+            </select>
+            <button type="button" class="btn" id="fpEnd">Jump to end</button>
+          </div>
+        </div>
+        <p class="fp-now num" id="fpNow" aria-live="polite"></p>
+        <div class="fp-grid">
+          <div class="stack">
+            <div class="card-head">
+              <h3>Wallet <span class="small secondary">$1,000 start · 0.1% fee per side</span></h3>
+              <div class="legend"><span><i class="sw line s1"></i>LLM agent, long/short</span><span><i class="sw line s2"></i>Buy-and-hold</span></div>
+            </div>
+            <div class="chart"><canvas id="finalWallet" role="img" aria-label="Wallet of the LLM agent and of buy-and-hold, growing as the replay runs"></canvas></div>
+            <div class="card-head">
+              <h3>Bitcoin price and the agent's position changes</h3>
+              <div class="legend"><span><i class="sw line muted"></i>BTC price</span><span><i class="fp-long" aria-hidden="true">▲</i> to long</span><span><i class="fp-short" aria-hidden="true">▼</i> to short</span><span><i class="fp-cash" aria-hidden="true">●</i> to cash</span></div>
+            </div>
+            <div class="chart"><canvas id="fpPrice" role="img" aria-label="Bitcoin price with a mark at every position change"></canvas></div>
+          </div>
+          <div class="stack fp-side">
+            <h3>Why it changed position <span class="small secondary" id="fpCount"></span></h3>
+            <ol class="fp-reasons" id="fpReasons" reversed></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stack" aria-labelledby="finalTableTitle">
+        <div class="card-head"><h2 id="finalTableTitle">Against the other strategies, same window</h2>
+          <span class="sub">Sharpe difference tested with a paired block bootstrap</span></div>
+        <div class="table-wrap"><table class="table" id="finalTable"></table></div>
+        <p class="foot">From the cached decisions in <code>reports/results/llm_agent/</code>: no model runs here. Inkling-2-Mini
+          runs on a local GPU; the <b>Multi-agent trading</b> tab has the earlier approach, which runs anywhere. Details: docs/15.</p>
+      </section>
+
+    </div>
+  </section>
+
+  <!-- ============================== TRADING ============================== -->
+  <section id="tab-trading" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-trading">
+    <div class="section-head">
+      <p class="eyebrow">Earlier approach</p>
+      <h2 class="headline">The multi-agent trader</h2>
+      <p class="lead">Seven rule-based analysts, a debate, a trader and a risk team (docs/11, docs/13). The final pick, the single
+        LLM agent, is on the Overview.</p>
+    </div>
+    <div id="multiLoading" class="loading" role="status">Replaying the multi-agent trader on recent data…</div>
+    <div id="multiError" class="card error-box" role="alert" hidden>
+      <p id="multiErrorText"></p>
+      <button type="button" id="multiRetry" class="btn primary">Try again</button>
+    </div>
+    <div id="multiBody" class="stack" hidden>
+      <!-- 1. What is the multi-agent trader doing right now? -->
       <section class="card now" aria-label="Right now">
         <div class="stack">
           <p class="eyebrow">Bitcoin price · <span id="nowPriceTime"></span></p>
@@ -98,7 +156,7 @@
       <!-- 2. Did it meet the business criterion? -->
       <section class="stack" aria-labelledby="headline">
         <div class="section-head">
-          <p class="eyebrow">Earlier approach: the multi-agent trader · business criterion <span id="criterionInfo"></span></p>
+          <p class="eyebrow">Business criterion <span id="criterionInfo"></span></p>
           <h2 class="headline" id="headline"></h2>
           <p class="lead" id="headlineDetail"></p>
         </div>
@@ -185,12 +243,7 @@
         </div>
       </details>
     </div>
-  </section>
-
-  <!-- ============================== TRADING ============================== -->
-  <section id="tab-trading" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-trading">
-    <p class="lead">The multi-agent trader (the earlier approach, docs/13) deciding candle by candle. The final pick, the single
-      LLM agent, needs a local GPU, so its results are on the Overview, from its cached decisions.</p>
+    <h2 class="section-title">Trade it yourself</h2>
     <section class="card controls" aria-label="Session controls">
       <div class="field">
         <span class="label">Mode <span id="modeInfo"></span></span>

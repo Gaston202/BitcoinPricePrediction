@@ -115,15 +115,16 @@ In the dashboard:
    Click it to see each input (prices, Fear & Greed, news: the news analyst abstains when its scores are stale),
    how many candles arrived since the snapshot, and **Sync now**. The two icons switch projector mode (larger text,
    higher contrast) and the light/dark theme; `?size=large` and `?theme=light` do the same from a bookmark.
-2. **Overview** - opens with the final pick, the single LLM agent (Inkling-2-Mini, hourly, `docs/15`): its verdict,
-   its numbers, its test-window wallet against buy-and-hold and its significance tests, read from
-   `reports/results/llm_agent/` (the cached decisions: no model runs). Then the earlier approach, the multi-agent
-   trader, answers three questions: what it does right now (price, rating, BTC share and why), whether it met the
-   business criterion on each candle size (read from `reports/results/agent/`, the same numbers as `docs/13`), and
-   how it compares with buy-and-hold and the SMA200 rule (Sharpe ratio and worst loss, as charts
-   or a table). **Details** holds the full results, the forward test, the test-window wallet, replays on recent
-   data, each analyst's current view, the price history and the Fear & Greed index. The ⓘ marks explain the terms.
-3. **Multi-agent trading** - the multi-agent trader, since the final pick needs a local GPU. Choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
+2. **Overview** - the final pick only, the single LLM agent (Inkling-2-Mini, hourly, `docs/15`): its verdict, its
+   numbers and its significance tests, read from `reports/results/llm_agent/`, and a **replay** of its cached
+   decisions over the test window, hour by hour: the wallet against buy-and-hold, every position change marked on
+   the price chart, and the model's written reason for each. **▶ Replay from the start**, a speed, **Jump to end**.
+   No model runs, so it works without a GPU.
+3. **Multi-agent trading** - the earlier approach. First what it does right now (price, rating, BTC share and why),
+   whether it met the business criterion on each candle size (read from `reports/results/agent/`, the same numbers
+   as `docs/13`) and how it compares with buy-and-hold and the SMA200 rule; **Details** holds the full results, the
+   forward test, its test-window wallet, replays on recent data, each analyst's view, the price history and the
+   Fear & Greed index. Then **Trade it yourself**: choose **Replay** or **Live**, a candle size and a period, then press **▶ Start**:
    - **Replay** - the agents trade stored candles (1h / 4h / 1D) over a period: the new data since the snapshot,
      the last 30-365 days, or the unseen test window.
    - **Live** - the agents trade the real Bitcoin price right now on 1m / 5m / 15m / 1h / 4h candles. Local only:

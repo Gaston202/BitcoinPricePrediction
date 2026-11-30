@@ -1,4 +1,5 @@
-/* Overview tab: right now → the verdict → how it compares; everything else behind Details.
+/* Overview tab: the final pick (its verdict, numbers and replay). Multi-agent trading tab: the earlier approach
+   (right now → the verdict → how it compares; everything else behind Details).
    Every value comes from /api/overview; this file only lays it out. */
 "use strict";
 
@@ -15,7 +16,7 @@ const TIPS = {
   psr: "Probabilistic Sharpe: the chance that the true Sharpe ratio is above 0. 0.95 or more is evidence.",
 };
 
-let overviewData = null, overviewFailures = 0, overviewTimer = null;
+let overviewData = null, overviewFailures = 0, overviewTimer = null, finalPickShown = false;
 
 /* Exactly one pending overview poll at a time, however many retries or sync events ask for one. */
 function scheduleOverview(ms) {
@@ -29,6 +30,27 @@ function showOverviewError(msg) {
   $("#overviewErrorText").textContent = msg;
 }
 
+/* The multi-agent replays failed: say so on their tab. The final pick reads committed files and stays up. */
+function showMultiError(msg) {
+  $("#multiLoading").hidden = true;
+  $("#multiError").hidden = false;
+  $("#multiErrorText").textContent = msg;
+}
+
+/* The final pick needs no build (committed files only), so it shows on the first answer, before the replays finish. */
+function showFinalPick(ev) {
+  $("#overviewLoading").hidden = true;
+  $("#overviewError").hidden = true;
+  $("#overviewBody").hidden = false;
+  renderFinalPickSections(ev);
+  finalPickShown = true;
+}
+
+function renderFinalPickSections(ev) {
+  renderSection("the final pick", "#finalStats", () => renderFinalPick(ev));
+  initFinalPickReplay();
+}
+
 async function loadOverview() {
   let d;
   try {
@@ -39,12 +61,16 @@ async function loadOverview() {
     return scheduleOverview(3000);
   }
   overviewFailures = 0;
+  if (d.evaluation && !finalPickShown) showFinalPick(d.evaluation);
   if (d.status === "loading") return scheduleOverview(1500);
-  if (d.status === "error") return showOverviewError("Could not build the overview: " + d.error);
+  if (d.status === "error") return showMultiError("Could not replay the multi-agent trader: " + d.error);
   overviewData = d;
   $("#overviewLoading").hidden = true;
-  $("#overviewError").hidden = true;
   $("#overviewBody").hidden = false;
+  $("#multiLoading").hidden = true;
+  $("#multiError").hidden = true;
+  $("#multiBody").hidden = false;
+  finalPickShown = true;
   renderOverview(d);
   renderSection("the data freshness", "#freshList", () => renderFreshness(d));
 }
@@ -72,7 +98,9 @@ function renderSection(label, selector, render) {
 
 async function retryOverview() {
   $("#overviewError").hidden = true;
-  $("#overviewLoading").hidden = false;
+  $("#multiError").hidden = true;
+  if (!finalPickShown) $("#overviewLoading").hidden = false;
+  $("#multiLoading").hidden = false;
   try { await getJSON("/api/overview/refresh", { method: "POST" }); } catch (e) { /* loadOverview reports it */ }
   scheduleOverview(1000);
 }
@@ -96,21 +124,9 @@ function renderFinalPick(ev) {
     stat("Return", `${fmt.frac(f.return, 1)} <span class="small secondary">vs ${fmt.frac(bh.return, 1)}</span>`),
     stat("Sharpe", `${fmt.signed(f.sharpe)} <span class="small secondary">vs ${fmt.signed(bh.sharpe)}</span>`),
     stat("Worst loss", `${fmt.frac(f.max_dd, 1, false)} <span class="small secondary">vs ${fmt.frac(bh.max_dd, 1, false)}</span>`),
-    stat("Position changes", `${fmt.int(f.trades)} <span class="small secondary">in ${fmt.int(f.decisions)} hours</span>`),
+    stat("Position changes", `${fmt.int(f.position_changes)} <span class="small secondary">in ${fmt.int(f.decisions)} hours</span>`),
     stat("Held at the end", esc(f.last_action === "LONG" ? "Long" : f.last_action === "SHORT" ? "Short" : "Cash")),
   ].join("");
-  $("#finalSub").textContent = `${fmt.range(f.from, f.to)} · $1,000 start`;
-  const c = palette();
-  makeChart("finalWallet", {
-    type: "line",
-    data: { datasets: [
-      { label: "LLM agent", data: xy(f.curves.agent), borderColor: c.s1, order: 1 },
-      { label: "Buy-and-hold", data: xy(f.curves.bh), borderColor: c.s2, order: 2 },
-    ] },
-    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-      scales: { x: timeScale("month"), y: valueScale({ ticks: usdAxis }) },
-      plugins: { tooltip: { callbacks: { title: timeTitle(true), label: (it) => ` ${it.dataset.label}: ${fmt.usd(it.parsed.y)}` } } } },
-  });
   $("#finalTable").innerHTML = `<thead><tr><th>Against</th><th class="n">Its return</th><th class="n">Its Sharpe</th><th class="n">p ${info(TIPS.p, "p-value")}</th></tr></thead><tbody>`
     + f.rivals.map((r) => `<tr><td>${esc(r.key === "trend_long_short" ? "SMA200 rule, long/short" : r.label)}</td>
       <td class="n">${fmt.frac(r.return, 1)}</td><td class="n">${fmt.signed(r.sharpe)}</td><td class="n">${fmt.prob(r.p_value)}</td></tr>`).join("") + "</tbody>";
@@ -295,7 +311,7 @@ function renderFearGreed(d) {
 
 function renderOverview(d) {
   const ev = d.evaluation || {};
-  renderSection("the final pick", "#finalStats", () => renderFinalPick(ev));
+  renderFinalPickSections(ev);
   renderSection("the agent's current view", "#nowPosition", () => renderNow(d));
   renderSection("the verdict", "#verdicts", () => renderVerdict(ev));
   renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw serverError(ev.error); renderCompare(ev); });
