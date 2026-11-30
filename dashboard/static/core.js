@@ -97,3 +97,6 @@ function initialTheme() {
 }
 document.documentElement.dataset.theme = initialTheme();
 document.documentElement.dataset.size = urlOpts.get("size") === "large" || storedPref("size") === "large" ? "large" : "normal";
+
+/* One labelled figure of a stats row (the trading wallet line, the final pick's numbers). */
+function stat(label, value) { return `<div class="stat"><span class="label">${label}</span><span class="value">${value}</span></div>`; }

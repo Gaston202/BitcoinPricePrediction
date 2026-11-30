@@ -21,7 +21,7 @@
     <div class="brand"><span class="logo" aria-hidden="true">₿</span><h1>BTC Agent Trader</h1></div>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tabbtn-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
-      <button class="tab" role="tab" id="tabbtn-trading" data-tab="trading" aria-controls="tab-trading" aria-selected="false">Agent trading</button>
+      <button class="tab" role="tab" id="tabbtn-trading" data-tab="trading" aria-controls="tab-trading" aria-selected="false">Multi-agent trading</button>
     </nav>
     <div class="header-tools">
       <div class="status">
@@ -63,6 +63,24 @@
     </div>
 
     <div id="overviewBody" class="stack" hidden>
+      <!-- 0. The project's final pick (docs/15): the single LLM agent on the unseen test window -->
+      <section class="card stack" aria-labelledby="finalHeadline">
+        <div class="section-head">
+          <p class="eyebrow">Final pick · single LLM agent <span id="finalInfo"></span></p>
+          <h2 class="headline" id="finalHeadline"></h2>
+          <p class="lead" id="finalLead"></p>
+        </div>
+        <div class="stats inline" id="finalStats"></div>
+        <div class="card-head">
+          <h3>Wallet on the unseen test window <span class="small secondary" id="finalSub"></span></h3>
+          <div class="legend"><span><i class="sw line s1"></i>LLM agent, long/short</span><span><i class="sw line s2"></i>Buy-and-hold</span></div>
+        </div>
+        <div class="chart"><canvas id="finalWallet" role="img" aria-label="Wallet of the LLM agent and of buy-and-hold on the test window"></canvas></div>
+        <div class="table-wrap"><table class="table" id="finalTable"></table></div>
+        <p class="foot">From the cached decisions in <code>reports/results/llm_agent/</code>: no model runs here. Inkling-2-Mini
+          runs on a local GPU, so the live and replay views below use the multi-agent trader, which runs anywhere. Details: docs/15.</p>
+      </section>
+
       <!-- 1. What is the agent doing right now? -->
       <section class="card now" aria-label="Right now">
         <div class="stack">
@@ -80,7 +98,7 @@
       <!-- 2. Did it meet the business criterion? -->
       <section class="stack" aria-labelledby="headline">
         <div class="section-head">
-          <p class="eyebrow">Business criterion <span id="criterionInfo"></span></p>
+          <p class="eyebrow">Earlier approach: the multi-agent trader · business criterion <span id="criterionInfo"></span></p>
           <h2 class="headline" id="headline"></h2>
           <p class="lead" id="headlineDetail"></p>
         </div>
@@ -91,7 +109,7 @@
       <section class="card" aria-labelledby="compareTitle">
         <div class="card-head">
           <div>
-            <h2 id="compareTitle">How it compares on the unseen test window</h2>
+            <h2 id="compareTitle">How the multi-agent trader compares on the unseen test window</h2>
             <p class="sub" id="compareSub"></p>
           </div>
           <div class="segmented" role="radiogroup" aria-label="Show as">
@@ -136,7 +154,7 @@
 
           <section class="card">
             <div class="card-head">
-              <h2>Wallet on the unseen test window, 4-hour candles</h2>
+              <h2>Multi-agent wallet on the unseen test window, 4-hour candles</h2>
               <div class="legend"><span><i class="sw line s1"></i>Agent</span><span><i class="sw line s2"></i>Buy-and-hold</span><span><i class="sw line s3 dashed"></i>SMA200 rule</span></div>
             </div>
             <div class="chart"><canvas id="testWallet" role="img" aria-label="Wallet value of the agent, buy-and-hold and the SMA200 rule on the test window"></canvas></div>
@@ -171,6 +189,8 @@
 
   <!-- ============================== TRADING ============================== -->
   <section id="tab-trading" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-trading">
+    <p class="lead">The multi-agent trader (the earlier approach, docs/13) deciding candle by candle. The final pick, the single
+      LLM agent, needs a local GPU, so its results are on the Overview, from its cached decisions.</p>
     <section class="card controls" aria-label="Session controls">
       <div class="field">
         <span class="label">Mode <span id="modeInfo"></span></span>

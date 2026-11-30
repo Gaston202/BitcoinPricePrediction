@@ -1,8 +1,9 @@
 """The evaluation's committed results, shaped for the Overview tab.
 
-The dashboard never recomputes the verdict: it reads the CSVs that `run_agent_evaluation.py` and
-`run_forward_test.py` wrote, so every number on screen is the number in docs/13. Missing files give an
-empty section instead of an error, because the dashboard must still start on a fresh clone.
+The dashboard never recomputes a verdict: it reads the CSVs that `run_llm_agent.py evaluate` (the final pick,
+docs/15), `run_agent_evaluation.py` and `run_forward_test.py` (the multi-agent trader, docs/13) wrote, so every
+number on screen is the number in those docs. Missing files give an empty section instead of an error, because the
+dashboard must still start on a fresh clone.
 """
 
 from __future__ import annotations
@@ -14,10 +15,13 @@ from typing import Any
 
 import pandas as pd
 
+from src import config
 from src.agents.overview import FALLBACK_TEAM, chosen_teams, team_card
+from src.data.external import load_funding
 from src.evaluation.agent_backtest import DEVELOPMENT, TEAM_LABELS, WINDOWS
 from src.evaluation.agent_experiments import RESULTS_DIR
 from src.evaluation.criteria import robust_business_criterion_met
+from src.llm_agent.simulate import action_to_positions, simulate_positions
 
 INTERVALS = ("1h", "4h", "1D")
 TEST = "test"
@@ -27,6 +31,17 @@ SIGNIFICANT = 0.05  # bootstrap p-value below which a Sharpe difference counts a
 # How one candle of delay reads in a sentence ("fails if it fills one day later").
 ONE_CANDLE = {"1h": "hour", "4h": "4-hour candle", "1D": "day"}
 CANDLE_NAME = {"1h": "1-hour", "4h": "4-hour", "1D": "1-day"}
+
+# The project's final pick (docs/15 §5-6): the single LLM agent, prompt v1, Inkling-2-Mini, hourly, long/short.
+LLM_RESULTS_DIR = config.PROJECT_ROOT / "reports" / "results" / "llm_agent"
+FINAL_PICK = {
+    "tag": "v1-Inkling-2-Mini-GGUF",
+    "model": "Inkling-2-Mini",
+    "interval": "1h",
+    "window": TEST,
+    "strategy": "llm:long_short",
+}
+FINAL_RIVALS = {"buy_and_hold": "Buy-and-hold", "trend_long_short": "Trend rule (SMA200)", "multi_agent": "Multi-agent"}
 
 
 def _read_csv(name: str, results: Path) -> pd.DataFrame:
@@ -253,6 +268,74 @@ def test_window_curves(interval: str = "4h", results: Path = RESULTS_DIR) -> dic
     return out
 
 
+def _final_files(results: Path) -> tuple[Path, Path, Path]:
+    tag, iv, win = FINAL_PICK["tag"], FINAL_PICK["interval"], FINAL_PICK["window"]
+    return (
+        results / f"metrics_{tag}.csv",
+        results / f"sharpe_tests_{tag}.csv",
+        results / f"decisions_{tag}_{iv}_{win}.csv",
+    )
+
+
+def _num(v: Any) -> float | None:
+    """A float for JSON; None for a missing value (NaN), which JSON cannot carry."""
+    return None if v is None or (isinstance(v, float) and math.isnan(v)) or pd.isna(v) else float(v)
+
+
+def final_pick_curves(decisions: pd.DataFrame, interval: str) -> dict[str, pd.DataFrame]:
+    """The final pick's simulated wallet and buy-and-hold's on the test window, from the cached decisions.
+
+    Same simulator, positions and funding as `run_llm_agent.py evaluate`, so the curve ends where metrics.csv says.
+    """
+    close, funding = decisions["close"], load_funding()
+    agent = simulate_positions(close, action_to_positions(decisions["action"]), interval, funding)
+    hold = simulate_positions(close, pd.Series(1.0, index=close.index), interval, funding)
+    return {"agent": agent, "bh": hold}
+
+
+def final_pick(results: Path = LLM_RESULTS_DIR) -> dict[str, Any] | None:
+    """The final pick's committed test-window result, or None where its files are missing."""
+    metrics_file, tests_file, decisions_file = _final_files(results)
+    if not (metrics_file.exists() and tests_file.exists() and decisions_file.exists()):
+        return None
+    m = pd.read_csv(metrics_file).set_index("strategy")
+    tests = pd.read_csv(tests_file)
+    decisions = pd.read_csv(decisions_file, index_col="timestamp", parse_dates=["timestamp"])
+    iv, me = FINAL_PICK["interval"], m.loc[FINAL_PICK["strategy"]]
+    late = m.loc[f"{FINAL_PICK['strategy']} (1-candle delay)"]
+    vs = tests[tests["strategy"] == FINAL_PICK["strategy"]].set_index("versus")
+    curves = final_pick_curves(decisions, iv)
+    return {
+        **{k: v for k, v in FINAL_PICK.items() if k != "tag"},
+        "from": decisions.index.min().isoformat(),
+        "to": decisions.index.max().isoformat(),
+        "decisions": len(decisions),
+        "return": _num(me["total_return"]),
+        "sharpe": _num(me["sharpe"]),
+        "late_sharpe": _num(late["sharpe"]),
+        "max_dd": _num(me["max_drawdown"]),
+        "trades": int(me["trades"]),
+        "fees": _num(me["fees"]),
+        "rivals": [
+            {
+                "key": key,
+                "label": label,
+                "return": _num(m.loc[key, "total_return"]),
+                "sharpe": _num(m.loc[key, "sharpe"]),
+                "max_dd": _num(m.loc[key, "max_drawdown"]) if "max_drawdown" in m else None,
+                "p_value": _num(vs.loc[key, "p_value"]) if key in vs.index else None,
+            }
+            for key, label in FINAL_RIVALS.items()
+            if key in m.index
+        ],
+        "passed": bool(
+            me["sharpe"] > m.loc["buy_and_hold", "sharpe"] and late["sharpe"] > m.loc["buy_and_hold", "sharpe"]
+        ),
+        "curves": {name: _thin(sim["equity"]) for name, sim in curves.items()},
+        "last_action": str(decisions["action"].replace("HOLD", pd.NA).ffill().iloc[-1]),
+    }
+
+
 def evaluation_summary(results: Path = RESULTS_DIR) -> dict[str, Any]:
     verdict = verdict_rows(results)
     test_start, test_end, _note = WINDOWS[TEST]
@@ -265,4 +348,5 @@ def evaluation_summary(results: Path = RESULTS_DIR) -> dict[str, Any]:
         "forward": (forward := forward_rows(results)),
         "forward_note": forward_note(forward),
         "test_curves_4h": test_window_curves("4h", results),
+        "final_pick": final_pick(),
     }

@@ -77,6 +77,41 @@ async function retryOverview() {
   scheduleOverview(1000);
 }
 
+/* ------------------------------------------------------------------ 0. the final pick (docs/15) */
+function renderFinalPick(ev) {
+  if (ev.error) throw serverError(ev.error);
+  const f = ev.final_pick;
+  if (!f) throw serverError("no reports/results/llm_agent/ results for the final pick: run scripts/run_llm_agent.py evaluate");
+  const bh = f.rivals.find((r) => r.key === "buy_and_hold");
+  $("#finalInfo").innerHTML = info(`Model ${f.model} (local), prompt v1, one decision per ${CANDLE[f.interval]} candle: LONG, SHORT (a 1x perpetual, paying funding), FLAT or HOLD. 0.1% fee per side.`, "Final pick");
+  $("#finalHeadline").innerHTML = `${mark(f.passed, f.passed ? "Passes" : "Fails")} the business criterion: Sharpe ${fmt.signed(f.sharpe)} vs ${fmt.signed(bh.sharpe)} for buy-and-hold`;
+  $("#finalLead").textContent = `Hourly decisions on data the agent was never tuned on (${fmt.range(f.from, f.to)}), with Inkling-2-Mini. `
+    + `It also holds with fills one candle late (Sharpe ${fmt.signed(f.late_sharpe)}), and it is the only result in the project with p < 0.05 (p = ${fmt.prob(bh.p_value)}). `
+    + "Caveats: one prompt, one falling-market window, and the model recognises the era (docs/15 §3, §7).";
+  $("#finalStats").innerHTML = [
+    stat("Return", `${fmt.frac(f.return, 1)} <span class="small secondary">vs ${fmt.frac(bh.return, 1)}</span>`),
+    stat("Sharpe", `${fmt.signed(f.sharpe)} <span class="small secondary">vs ${fmt.signed(bh.sharpe)}</span>`),
+    stat("Worst loss", `${fmt.frac(f.max_dd, 1, false)} <span class="small secondary">vs ${fmt.frac(bh.max_dd, 1, false)}</span>`),
+    stat("Position changes", `${fmt.int(f.trades)} <span class="small secondary">in ${fmt.int(f.decisions)} hours</span>`),
+    stat("Held at the end", esc(f.last_action === "LONG" ? "Long" : f.last_action === "SHORT" ? "Short" : "Cash")),
+  ].join("");
+  $("#finalSub").textContent = `${fmt.range(f.from, f.to)} · $1,000 start`;
+  const c = palette();
+  makeChart("finalWallet", {
+    type: "line",
+    data: { datasets: [
+      { label: "LLM agent", data: xy(f.curves.agent), borderColor: c.s1, order: 1 },
+      { label: "Buy-and-hold", data: xy(f.curves.bh), borderColor: c.s2, order: 2 },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: timeScale("month"), y: valueScale({ ticks: usdAxis }) },
+      plugins: { tooltip: { callbacks: { title: timeTitle(true), label: (it) => ` ${it.dataset.label}: ${fmt.usd(it.parsed.y)}` } } } },
+  });
+  $("#finalTable").innerHTML = `<thead><tr><th>Against</th><th class="n">Its return</th><th class="n">Its Sharpe</th><th class="n">p ${info(TIPS.p, "p-value")}</th></tr></thead><tbody>`
+    + f.rivals.map((r) => `<tr><td>${esc(r.key === "trend_long_short" ? "SMA200 rule, long/short" : r.label)}</td>
+      <td class="n">${fmt.frac(r.return, 1)}</td><td class="n">${fmt.signed(r.sharpe)}</td><td class="n">${fmt.prob(r.p_value)}</td></tr>`).join("") + "</tbody>";
+}
+
 /* ------------------------------------------------------------------ 1. right now */
 function renderNow(d) {
   const data = d.data, now = d.now;
@@ -84,14 +119,14 @@ function renderNow(d) {
   $("#nowPrice").textContent = fmt.usd(data.last_price);
   $("#nowChange").textContent = data.change_24h_pct == null ? "" : `${fmt.pct(data.change_24h_pct)} in 24 hours`;
   if (!now) {  // say what is missing: an older server sends no "now" at all
-    $("#nowAgent").textContent = "Agent now · 4-hour candles";
+    $("#nowAgent").textContent = "Multi-agent trader now · 4-hour candles";
     $("#nowPosition").textContent = "No current view";
     $("#nowWhy").textContent = "Missing: " + (d.now_missing
       || ("now" in d ? "the server sent no reason" : "this server runs older code than the page: restart it"));
     return;
   }
   const tip = `Code name: ${now.team}. Decided at the close of the ${fmt.dateTime(now.time)} candle.`;
-  $("#nowAgent").innerHTML = `Agent now · 4-hour candles · ${esc(now.team_label)} ${info(tip, "About this agent")}`;
+  $("#nowAgent").innerHTML = `Multi-agent trader now · 4-hour candles · ${esc(now.team_label)} ${info(tip, "About this agent")}`;
   $("#nowPosition").innerHTML = `<span class="chip">${esc(now.rating)}</span><span>holds ${fmt.share(now.btc_share)} in Bitcoin</span>`;
   $("#nowWhy").textContent = "Why: " + now.why;
 }
@@ -256,6 +291,7 @@ function renderFearGreed(d) {
 
 function renderOverview(d) {
   const ev = d.evaluation || {};
+  renderSection("the final pick", "#finalStats", () => renderFinalPick(ev));
   renderSection("the agent's current view", "#nowPosition", () => renderNow(d));
   renderSection("the verdict", "#verdicts", () => renderVerdict(ev));
   renderSection("the comparison", "#compareCharts", () => { if (ev.error) throw serverError(ev.error); renderCompare(ev); });

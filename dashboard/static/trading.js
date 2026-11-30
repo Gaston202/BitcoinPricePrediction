@@ -226,7 +226,6 @@ function renderPipeline(s) {
 }
 
 /* ------------------------------------------------------------------ wallet line and status */
-function stat(label, value) { return `<div class="stat"><span class="label">${label}</span><span class="value">${value}</span></div>`; }
 
 const NOT_YET = `<span class="muted" title="Starts with the session">—</span>`;
 

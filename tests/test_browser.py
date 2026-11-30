@@ -112,7 +112,11 @@ def _series_values(page, canvas_id: str) -> dict[str, int]:
 
 def test_every_tab_renders_with_no_console_errors(page, server):
     _open_overview(page, server)
-    # The verdict: one card per candle size, each with its result, its team and its numbers (not an error line).
+    # The final pick (docs/15) leads: its verdict, its numbers and its wallet against buy-and-hold.
+    assert "Passes" in page.inner_text("#finalHeadline") and "Inkling-2-Mini" in page.inner_text("#finalLead")
+    assert page.locator("#finalStats .stat").count() == 5 and page.locator("#finalTable tbody tr").count() == 3
+    assert _series_values(page, "finalWallet")["LLM agent"] > 10
+    # The earlier multi-agent approach: one verdict card per candle size, with its result, team and numbers.
     cards = page.locator("#verdicts > article")
     assert cards.count() == 3
     for i in range(3):
@@ -157,7 +161,7 @@ def test_a_section_that_cannot_render_says_so_and_the_rest_still_renders(page, s
     verdict = page.locator("section:has(> #verdicts)")  # the message sits beside the cards' grid, not inside it
     assert "Couldn't load the verdict" in verdict.inner_text()
     assert verdict.locator("[data-retry]").count() == 1
-    assert page.inner_text("#nowPrice").strip() and "Agent now" in page.inner_text("#nowAgent")
+    assert page.inner_text("#nowPrice").strip() and "trader now" in page.inner_text("#nowAgent")
     assert _chart_values(page, "priceHistory") > 1000
     assert any("could not render the verdict" in e for e in page.errors)  # logged, never swallowed
 

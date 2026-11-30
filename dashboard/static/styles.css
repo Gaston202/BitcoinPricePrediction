@@ -379,6 +379,7 @@ input[type="range"] { accent-color: var(--accent); min-height: 40px; }
 .notes { font-size: var(--fs-sm); color: var(--ink-2); }
 
 .stats { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s1) var(--s4); padding: var(--s2) var(--s3); }
+.stats.inline { padding: 0; }  /* a stats row inside a card, which has its own padding */
 .stat { display: flex; flex-direction: column; }
 .stat .label { font-size: var(--fs-sm); color: var(--ink-2); }
 .stat .value { font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }

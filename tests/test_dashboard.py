@@ -255,6 +255,28 @@ def test_a_session_stopped_while_waiting_to_prepare_loads_nothing(monkeypatch):
 CHART_FIELDS = ("agent_sharpe", "bh_sharpe", "sma_sharpe", "agent_max_dd", "bh_max_dd", "sma_max_dd")
 
 
+def test_the_final_pick_matches_its_committed_metrics():
+    # The Overview's headline result is docs/15's final pick, read from the files `run_llm_agent.py evaluate` wrote;
+    # its wallet is redrawn from the cached decisions and must end where metrics.csv says.
+    from dashboard import results
+
+    fp = results.final_pick()
+    assert fp is not None
+    m = pd.read_csv(results.LLM_RESULTS_DIR / f"metrics_{results.FINAL_PICK['tag']}.csv").set_index("strategy")
+    row = m.loc[results.FINAL_PICK["strategy"]]
+    assert (fp["model"], fp["interval"], fp["window"]) == ("Inkling-2-Mini", "1h", "test")
+    assert fp["sharpe"] == pytest.approx(row["sharpe"]) and fp["trades"] == row["trades"]
+    assert fp["curves"]["agent"][-1]["v"] == pytest.approx(1000 * (1 + row["total_return"]), abs=0.01)
+    bh = next(r for r in fp["rivals"] if r["key"] == "buy_and_hold")
+    assert fp["passed"] and fp["sharpe"] > bh["sharpe"] and bh["p_value"] < 0.05
+
+
+def test_the_final_pick_is_none_without_its_files(tmp_path):
+    from dashboard import results
+
+    assert results.final_pick(tmp_path) is None
+
+
 def test_overview_has_the_verdict_and_chart_data_for_a_fresh_visitor():
     # What the Overview's verdict cards and its Sharpe / worst-loss charts read, asked for by a page that has
     # never started a session and sends no visitor id (a new jury member's first load).
@@ -275,6 +297,7 @@ def test_overview_has_the_verdict_and_chart_data_for_a_fresh_visitor():
             assert all(row[field] is not None for field in CHART_FIELDS), row
         assert ev["headline"]["title"]
         assert all(len(ev["test_curves_4h"][key]) > 10 for key in ("agent", "bh", "sma"))
+        assert ev["final_pick"]["model"] == "Inkling-2-Mini" and len(ev["final_pick"]["curves"]["agent"]) > 10
         assert ov["now"]["rating"] and ov["now"]["why"]
 
 
